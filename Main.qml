@@ -146,10 +146,12 @@ Window {
             target: null
             xAxis.enabled: true
             yAxis.enabled: false
-            onActiveChanged: {
-                if (active) return
-                if (translation.x < -70) root.homePage = 1
-                else if (translation.x > 70) root.homePage = 0
+            property bool switched: false
+            onActiveChanged: if (active) switched = false
+            onActiveTranslationChanged: {
+                if (!active || switched || Math.abs(activeTranslation.x) < 70) return
+                switched = true
+                root.homePage = activeTranslation.x < 0 ? 1 : 0
             }
         }
     }
