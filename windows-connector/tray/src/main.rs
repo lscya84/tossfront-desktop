@@ -3,7 +3,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
@@ -187,7 +187,13 @@ fn open_main(app: &AppHandle, anchor: Option<PhysicalPosition<f64>>) {
         .always_on_top(true)
         .visible(false)
         .build();
-    let Ok(w) = built else { return };
+    let w = match built {
+        Ok(w) => w,
+        Err(e) => {
+            tracing::error!("창 만들기 실패 / window build failed: {e}");
+            return;
+        }
+    };
 
     let scale = w.scale_factor().unwrap_or(1.0);
     let (ww, wh, gap) = (WIN_W * scale, WIN_H * scale, 12.0 * scale);
@@ -207,20 +213,21 @@ fn open_main(app: &AppHandle, anchor: Option<PhysicalPosition<f64>>) {
         y = y.clamp(my + gap, my + mh - wh - gap);
         let _ = w.set_position(PhysicalPosition::new(x, y));
     }
-    let _ = w.show();
-    let _ = w.set_focus();
-
-    let focused_once = Arc::new(AtomicBool::new(false));
+    // 트레이 클릭 직후 포커스가 작업표시줄로 돌아가며 생기는 blur는 무시
+    // Ignore the blur Windows sends right after a tray click hands focus back to the taskbar.
+    let opened = Instant::now();
     let handle = app.clone();
     w.on_window_event(move |e| {
-        if let WindowEvent::Focused(f) = e {
-            if *f {
-                focused_once.store(true, Ordering::Relaxed);
-            } else if focused_once.load(Ordering::Relaxed) {
+        if let WindowEvent::Focused(false) = e {
+            if opened.elapsed() > Duration::from_millis(600) {
                 close_main(&handle);
             }
         }
     });
+    let _ = w.show();
+    let _ = w.unminimize();
+    let _ = w.set_focus();
+    tracing::info!("상태 창 열림 / window opened");
 }
 
 fn tray_image(tone: Tone) -> Image<'static> {
@@ -361,6 +368,12 @@ fn main() {
                 .build(app)?;
 
             watch_status(app.handle().clone());
+            // 직접 실행하면 창을 바로 보여준다(로그인 자동 시작 때는 트레이만)
+            // Show the window on manual launch; stay in the tray on login autostart.
+            if !std::env::args().any(|a| a == "--autostart") {
+                open_main(app.handle(), None);
+            }
+            tracing::info!("토스 커넥터 시작 / started {}", toss_agent::VERSION);
             Ok(())
         })
         .build(tauri::generate_context!())
