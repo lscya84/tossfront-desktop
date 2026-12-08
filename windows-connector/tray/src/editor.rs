@@ -31,8 +31,10 @@ pub fn open(app: &AppHandle) {
     }
 }
 
+/// Windows에서 창을 만드는 명령은 반드시 async여야 한다(동기면 메인 스레드가 멈춤, wry#583)
+/// Window-creating commands must be async on Windows; a sync one deadlocks the main thread (wry#583).
 #[tauri::command]
-pub fn open_editor(app: AppHandle) {
+pub async fn open_editor(app: AppHandle) {
     open(&app);
 }
 
