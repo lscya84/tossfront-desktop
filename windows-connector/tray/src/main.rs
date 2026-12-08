@@ -336,7 +336,7 @@ fn main() {
                 .icon(tray_image(Tone::Idle))
                 .tooltip("토스 커넥터")
                 .menu(&menu)
-                .menu_on_left_click(false)
+                .show_menu_on_left_click(false)
                 .on_menu_event(move |app, event| match event.id.as_ref() {
                     "open" => open_main(app, None),
                     "pause" => {

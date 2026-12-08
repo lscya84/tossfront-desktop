@@ -54,8 +54,9 @@ async fn main() -> Result<()> {
         Some("serve") => {
             let listen = args.iter().position(|a| a == "--listen").and_then(|i| args.get(i + 1)).map(String::as_str);
             let hub = Hub::start(&config_dir()?, listen).await?;
+            let socket = local::default_socket_path();
             tokio::select! {
-                r = local::serve(hub, &local::default_socket_path()) => r?,
+                r = local::serve(hub, &socket) => r?,
                 _ = tokio::signal::ctrl_c() => {}
             }
         }
