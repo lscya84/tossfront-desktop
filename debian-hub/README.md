@@ -18,7 +18,7 @@ tossfront-hub update                # GitHub 새 버전 설치
 - 수신기는 6시간마다 확인해서 새 버전이 있으면 `update_available` 알림을 보낸다.
 - `tossfront-hub update` 또는 소켓 `{"op":"update_apply"}`로 설치하면, SHA-256 확인 후 실행 파일을 바꾸고 그 자리에서 다시 시작한다.
 - `hub.json`: `"auto_update": true`면 찾는 즉시 설치, `"update_check_hours": 0`이면 자동 확인 끔.
-- 저장소가 비공개라면 읽기 전용 토큰(Contents: Read)을 `~/.config/tossfront-hub/github-token`에 두고 `chmod 600`.
+- 공개 저장소라 토큰은 필요 없다. 비공개로 바꾸면 읽기 전용 토큰(Contents: Read)을 `~/.config/tossfront-hub/github-token`에 두고 `chmod 600`.
 설정·키: `~/.config/tossfront-hub/` (`hub.json`의 `name`, `listen` 변경 가능, 키 파일 권한 0600)
 
 systemd 사용자 서비스: `tossfront-hub.service`를 `~/.config/systemd/user/`에 두고

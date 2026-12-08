@@ -22,6 +22,7 @@
       <div class="row"><span>GPU</span><b id="gpu">—</b></div>
       <div class="row"><span>RAM</span><b id="ram">—</b></div>
     </section>
+    <button id="update" class="update" hidden></button>
     <footer class="actions">
       <button class="primary" data-go="pair">새 기기 연결</button>
       <button data-go="settings">설정</button>
@@ -82,7 +83,7 @@
         <button id="cmd-add">추가</button>
       </section>
       <button class="danger wide" id="unpair">연결 정보 삭제</button>
-      <p class="version" id="version"></p>
+      <button class="version" id="version" title="업데이트 확인"></button>
     </div>
   </main>
   <script src="app.js"></script>

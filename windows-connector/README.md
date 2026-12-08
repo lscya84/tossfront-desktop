@@ -31,6 +31,11 @@ PC 정보와 명령을 토스프론트로 주고받는 트레이 앱. 콘솔 창
 - 로그: `%LOCALAPPDATA%\TossConnector\logs` (하루 단위, 최대 5개)
 - 자동 시작: 설정 화면 토글(로그인 시, 관리자 권한 불필요)
 
+## 업데이트 / Updates
+- 시작 30초 뒤와 6시간마다 GitHub 최신 릴리스를 확인하고, 새 버전이면 알림 한 번 + 상태 창에 "새 버전 · 업데이트" 줄, 트레이 메뉴 "업데이트 설치".
+- 누르면 `toss-connector-x64.msi`를 받아 `.sha256`과 맞을 때만 설치(진행 막대만, 관리자 승인 창 1회) 후 앱을 다시 켠다.
+- 설치는 승인 창이 뜨므로 자동으로 하지 않는다. 설정 화면 아래 버전을 누르면 바로 확인.
+
 ## 빌드 / Build
 GitHub Actions `ci`가 Windows에서 MSI·포터블 exe를 만들어 아티팩트로 올린다.
 로컬: `cd windows-connector/tray && npx @tauri-apps/cli@2 build`

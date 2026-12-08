@@ -2,6 +2,8 @@
 //! Toss connector tray app; runs from the tray with no console window.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod update;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -25,6 +27,9 @@ struct AppState {
     pair_confirm: Mutex<Option<oneshot::Sender<bool>>>,
     status_item: MenuItem<Wry>,
     pause_item: MenuItem<Wry>,
+    update_item: MenuItem<Wry>,
+    /// 찾은 새 버전 / Newer release found, if any.
+    update: Mutex<Option<update::Release>>,
     /// 트레이를 눌러 창이 닫힌 직후 다시 열리지 않게 / Avoid reopening right after a tray click closed it.
     last_closed: Mutex<Option<Instant>>,
 }
@@ -39,6 +44,8 @@ struct View {
     paused: bool,
     metrics_ms: u64,
     commands: Vec<CommandEntry>,
+    /// 새 버전 번호 / Newer version, if any.
+    update: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -62,6 +69,7 @@ fn get_view(app: AppHandle, state: State<'_, AppState>) -> View {
         paused: state.paused.load(Ordering::Relaxed),
         metrics_ms: cfg.metrics_ms,
         commands: cfg.commands,
+        update: state.update.lock().unwrap().as_ref().map(|r| r.version.clone()),
     }
 }
 
@@ -138,6 +146,71 @@ fn set_commands(state: State<'_, AppState>, commands: Vec<CommandEntry>) -> Resu
     state.agent.config().update(|c| c.commands = clean).map_err(|e| e.to_string())?;
     state.agent.reload();
     Ok(())
+}
+
+/// 지금 확인. 새 버전 번호를 돌려준다 / Check now; returns the newer version, if any.
+#[tauri::command]
+async fn update_check(app: AppHandle) -> Result<Option<String>, String> {
+    check_update(&app, false).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn update_install(app: AppHandle) -> Result<(), String> {
+    install_update(&app).await.map_err(|e| e.to_string())
+}
+
+async fn check_update(app: &AppHandle, notify: bool) -> anyhow::Result<Option<String>> {
+    let found = tauri::async_runtime::spawn_blocking(update::check).await??;
+    let state = app.state::<AppState>();
+    let version = found.as_ref().map(|r| r.version.clone());
+    let previous = state.update.lock().unwrap().as_ref().map(|r| r.version.clone());
+    *state.update.lock().unwrap() = found;
+    match &version {
+        Some(v) => {
+            let _ = state.update_item.set_text(format!("업데이트 설치 ({v})"));
+            if notify && previous.as_deref() != Some(v.as_str()) {
+                let _ = app.notification().builder().title("토스 커넥터").body(format!("새 버전 {v}이 있어요")).show();
+            }
+        }
+        None => {
+            let _ = state.update_item.set_text("업데이트 확인");
+        }
+    }
+    let _ = app.emit("update_available", &version);
+    Ok(version)
+}
+
+/// 받아서 확인 → 설치 창 실행 → 앱 종료(설치 후 다시 켜짐)
+/// Download and verify → start installer → exit (it relaunches after install).
+async fn install_update(app: &AppHandle) -> anyhow::Result<()> {
+    let rel = { app.state::<AppState>().update.lock().unwrap().clone() };
+    let rel = match rel {
+        Some(r) => r,
+        None => match tauri::async_runtime::spawn_blocking(update::check).await?? {
+            Some(r) => r,
+            None => anyhow::bail!("이미 최신 버전이에요"),
+        },
+    };
+    let _ = app.emit("update_progress", "downloading");
+    let msi = tauri::async_runtime::spawn_blocking(move || update::download(&rel)).await??;
+    update::launch_installer(&msi)?;
+    tracing::info!("업데이트 설치 시작, 종료 / installer started, exiting");
+    app.state::<AppState>().agent.shutdown();
+    app.exit(0);
+    Ok(())
+}
+
+/// 시작 30초 뒤, 이후 6시간마다 확인 / Check 30 s after start, then every 6 h.
+fn watch_updates(app: AppHandle) {
+    tauri::async_runtime::spawn(async move {
+        tokio::time::sleep(Duration::from_secs(30)).await;
+        loop {
+            if let Err(e) = check_update(&app, true).await {
+                tracing::info!("업데이트 확인 실패 / update check failed: {e:#}");
+            }
+            tokio::time::sleep(Duration::from_secs(6 * 3600)).await;
+        }
+    });
 }
 
 #[tauri::command]
@@ -325,7 +398,18 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| open_main(app, None)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
         .plugin(tauri_plugin_notification::init())
-        .invoke_handler(tauri::generate_handler![get_view, pair_start, pair_confirm, unpair, set_paused, save_settings, set_commands, close_window])
+        .invoke_handler(tauri::generate_handler![
+            get_view,
+            pair_start,
+            pair_confirm,
+            unpair,
+            set_paused,
+            save_settings,
+            set_commands,
+            close_window,
+            update_check,
+            update_install
+        ])
         .setup(move |app| {
             let agent = tauri::async_runtime::block_on(async { Agent::start(paths) })?;
 
@@ -333,10 +417,11 @@ fn main() {
             let open = MenuItem::with_id(app, "open", "열기", true, None::<&str>)?;
             let pause_item = MenuItem::with_id(app, "pause", "잠시 멈춤", true, None::<&str>)?;
             let logs = MenuItem::with_id(app, "logs", "로그 폴더 열기", true, None::<&str>)?;
+            let update_item = MenuItem::with_id(app, "update", "업데이트 확인", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "종료", true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&status_item, &sep1, &open, &pause_item, &logs, &sep2, &quit])?;
+            let menu = Menu::with_items(app, &[&status_item, &sep1, &open, &pause_item, &logs, &update_item, &sep2, &quit])?;
 
             app.manage(AppState {
                 agent,
@@ -345,6 +430,8 @@ fn main() {
                 status_item,
                 pause_item,
                 last_closed: Mutex::new(None),
+                update_item,
+                update: Mutex::new(None),
             });
 
             let log_dir = log_dir.clone();
@@ -359,6 +446,24 @@ fn main() {
                         let state = app.state::<AppState>();
                         let next = !state.paused.load(Ordering::Relaxed);
                         apply_pause(&state, next);
+                    }
+                    "update" => {
+                        let app = app.clone();
+                        tauri::async_runtime::spawn(async move {
+                            let has = app.state::<AppState>().update.lock().unwrap().is_some();
+                            let result = if has {
+                                install_update(&app).await
+                            } else {
+                                check_update(&app, false).await.map(|v| {
+                                    if v.is_none() {
+                                        let _ = app.notification().builder().title("토스 커넥터").body("최신 버전이에요").show();
+                                    }
+                                })
+                            };
+                            if let Err(e) = result {
+                                let _ = app.notification().builder().title("토스 커넥터").body(format!("업데이트 실패: {e}")).show();
+                            }
+                        });
                     }
                     "logs" => {
                         let _ = std::process::Command::new("explorer").arg(&log_dir).spawn();
@@ -377,6 +482,7 @@ fn main() {
                 .build(app)?;
 
             watch_status(app.handle().clone());
+            watch_updates(app.handle().clone());
             // 직접 실행하면 창을 바로 보여준다(로그인 자동 시작 때는 트레이만)
             // Show the window on manual launch; stay in the tray on login autostart.
             if !std::env::args().any(|a| a == "--autostart") {

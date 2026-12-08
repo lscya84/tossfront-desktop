@@ -58,6 +58,25 @@ function renderStatus(s) {
   $("unpair").hidden = s.state === "unpaired";
 }
 
+function renderUpdate(version) {
+  const b = $("update");
+  b.hidden = !version;
+  b.disabled = false;
+  if (version) b.textContent = `새 버전 ${version} · 업데이트`;
+}
+
+async function installUpdate() {
+  const b = $("update");
+  b.disabled = true;
+  b.textContent = "받는 중…";
+  try {
+    await invoke("update_install");
+  } catch (e) {
+    b.disabled = false;
+    b.textContent = `실패 · 다시 시도`;
+  }
+}
+
 function renderSettings() {
   if (!view) return;
   $("name").value = view.device_name;
@@ -87,12 +106,13 @@ function renderSettings() {
     row.append(text, del);
     box.append(row);
   });
-  $("version").textContent = `v${view.version} · ${view.fingerprint}`;
+  $("version").textContent = `v${view.version}${view.update ? ` · 새 버전 ${view.update}` : ""}`;
 }
 
 async function refresh() {
   view = await invoke("get_view");
   renderStatus(view.status);
+  renderUpdate(view.update);
 }
 
 async function saveSettings(patch) {
@@ -144,6 +164,23 @@ $("addr").onkeydown = (e) => e.key === "Enter" && $("pair-go").click();
 $("pair-yes").onclick = () => invoke("pair_confirm", { accept: true });
 $("pair-no").onclick = () => invoke("pair_confirm", { accept: false });
 $("pair-done").onclick = () => go("home");
+$("update").onclick = installUpdate;
+$("version").onclick = async () => {
+  const b = $("version");
+  b.textContent = "확인 중…";
+  try {
+    const v = await invoke("update_check");
+    if (view) view.update = v;
+    renderUpdate(v);
+    b.textContent = v ? `v${view.version} · 새 버전 ${v}` : `v${view.version} · 최신 버전`;
+  } catch (e) {
+    b.textContent = `v${view.version} · 확인 실패`;
+  }
+};
+listen("update_available", ({ payload }) => {
+  if (view) view.update = payload;
+  renderUpdate(payload);
+});
 
 listen("pair", ({ payload: e }) => {
   if (e.stage === "connecting") {
