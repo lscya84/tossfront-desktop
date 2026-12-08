@@ -71,14 +71,23 @@ async fn client(hub: Hub, sock: UnixStream) -> Result<()> {
     let mut io = Framed::new(sock, LinesCodec::new_with_max_length(toss_proto::MAX_FRAME));
     let mut events = hub.subscribe();
     // 새로 붙은 화면에 현재 연결 상태를 먼저 알려준다 / Tell new clients who is connected.
-    for (fingerprint, name) in hub.connected() {
-        io.send(json!({"event": "connected", "name": name, "fingerprint": fingerprint}).to_string()).await?;
+    for ev in hub.snapshot() {
+        io.send(serde_json::to_string(&ev)?).await?;
     }
     loop {
         tokio::select! {
             line = io.next() => {
                 let Some(line) = line else { return Ok(()) };
                 let reply = match serde_json::from_str::<Op>(&line?) {
+                    Ok(Op::UpdateCheck) => match crate::update::check_hub(&hub).await {
+                        Ok(r) => json!({"event": "update", "current": crate::update::CURRENT, "latest": r.as_ref().map(|r| r.version.clone()), "available": r.is_some()}),
+                        Err(e) => json!({"event": "error", "message": format!("{e:#}")}),
+                    },
+                    Ok(Op::UpdateApply) => {
+                        let h = hub.clone();
+                        tokio::spawn(async move { crate::update::apply_and_report(&h).await });
+                        Value::Null
+                    }
                     Ok(op) => handle(&hub, op),
                     Err(e) => json!({"event": "error", "message": format!("잘못된 요청 / bad request: {e}")}),
                 };
@@ -121,6 +130,9 @@ fn handle(hub: &Hub, op: Op) -> Value {
             Ok(n) => json!({"event": "unpaired", "removed": n}),
             Err(e) => err(e),
         },
-        Op::Info => json!({"event": "info", "name": hub.name(), "fingerprint": hub.fingerprint(), "listen": hub.local_addr().to_string()}),
+        Op::Info => {
+            json!({"event": "info", "name": hub.name(), "fingerprint": hub.fingerprint(), "listen": hub.local_addr().to_string(), "version": crate::update::CURRENT})
+        }
+        Op::UpdateCheck | Op::UpdateApply => Value::Null,
     }
 }

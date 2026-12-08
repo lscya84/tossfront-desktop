@@ -7,6 +7,7 @@ pub mod media;
 pub mod metrics;
 pub mod secret;
 pub mod status;
+pub mod volume;
 
 use anyhow::Result;
 use tokio::sync::{mpsc, oneshot, watch};

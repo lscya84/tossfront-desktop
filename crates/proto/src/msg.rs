@@ -19,6 +19,11 @@ pub enum Up {
     },
     Metrics(Metrics),
     Media(Media),
+    /// 현재 볼륨(0~100)과 음소거. 바뀔 때마다 보낸다 / Current volume and mute, sent on change.
+    Volume {
+        level: u8,
+        muted: bool,
+    },
     Result {
         id: u64,
         ok: bool,
@@ -79,6 +84,13 @@ pub enum Action {
     },
     Volume {
         step: VolumeStep,
+    },
+    /// 슬라이더용: 0~100으로 바로 지정 / For sliders: set 0-100 directly.
+    SetVolume {
+        level: u8,
+    },
+    SetMute {
+        muted: bool,
     },
     /// 커넥터 설정의 허용 목록에 있는 이름만 실행 / Only names in the connector allow-list run.
     Run {
@@ -145,6 +157,15 @@ mod tests {
         let s = serde_json::to_string(&m).unwrap();
         assert_eq!(s, r#"{"type":"command","id":7,"action":{"kind":"media_key","key":"play_pause"}}"#);
         assert_eq!(serde_json::from_str::<Down>(&s).unwrap(), m);
+    }
+
+    #[test]
+    fn volume_messages() {
+        let a = Down::Command { id: 1, action: Action::SetVolume { level: 35 } };
+        let s = serde_json::to_string(&a).unwrap();
+        assert_eq!(s, r#"{"type":"command","id":1,"action":{"kind":"set_volume","level":35}}"#);
+        let v: Up = serde_json::from_str(r#"{"type":"volume","level":35,"muted":false}"#).unwrap();
+        assert_eq!(v, Up::Volume { level: 35, muted: false });
     }
 
     #[test]

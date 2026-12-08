@@ -8,6 +8,8 @@ pub fn execute(action: &Action, allowed: &[CommandEntry]) -> Result<()> {
     match action {
         Action::MediaKey { key } => platform::media_key(*key),
         Action::Volume { step } => platform::volume(*step),
+        Action::SetVolume { level } => crate::volume::set_level(*level),
+        Action::SetMute { muted } => crate::volume::set_mute(*muted),
         Action::Run { name } => run(name, allowed),
         Action::Sleep => platform::sleep(),
         Action::Lock => platform::lock(),

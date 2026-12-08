@@ -184,6 +184,10 @@ async fn session(ctx: &Ctx, cfg: &Config, hub: &HubEntry, status: &watch::Sender
     let mut media_iv = interval(Duration::from_secs(1));
     media_iv.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut ping_iv = interval(PING_EVERY);
+    // 슬라이더가 PC 볼륨을 따라가도록 자주 확인 / Poll often so the deck slider follows the PC.
+    let mut volume_iv = interval(Duration::from_millis(300));
+    volume_iv.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    let mut last_volume: Option<crate::volume::Volume> = None;
     let (res_tx, mut res_rx) = mpsc::unbounded_channel::<Up>();
     let mut active = true;
     let mut last_key = String::new();
@@ -212,6 +216,7 @@ async fn session(ctx: &Ctx, cfg: &Config, hub: &HubEntry, status: &watch::Sender
                         if a {
                             last_key.clear();
                             last_media = None;
+                            last_volume = None;
                         } else {
                             collector = None;
                         }
@@ -249,6 +254,14 @@ async fn session(ctx: &Ctx, cfg: &Config, hub: &HubEntry, status: &watch::Sender
                         last_key.clear();
                     }
                     _ => {}
+                }
+            }
+            _ = volume_iv.tick(), if active => {
+                if let Ok(Ok(v)) = tokio::task::spawn_blocking(crate::volume::get).await {
+                    if last_volume != Some(v) {
+                        wire::send(&mut tx, &Up::Volume { level: v.level, muted: v.muted }).await?;
+                        last_volume = Some(v);
+                    }
                 }
             }
             _ = ping_iv.tick() => {

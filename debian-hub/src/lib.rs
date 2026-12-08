@@ -1,6 +1,7 @@
 //! 토스프론트 쪽 수신기: PC 커넥터 연결을 받고, 덱 화면에는 로컬 소켓으로 전달한다.
 //! Hub on the Tossfront: accepts PC connectors and relays to the deck UI over a local socket.
 pub mod local;
+pub mod update;
 
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -77,11 +78,23 @@ pub struct Paired {
 pub struct HubConfig {
     pub name: String,
     pub listen: String,
+    /// 업데이트를 받을 GitHub 저장소 / GitHub repo for updates.
+    pub update_repo: String,
+    /// true면 새 버전을 찾는 즉시 설치 후 재시작 / Install and restart as soon as a release is found.
+    pub auto_update: bool,
+    /// 0이면 자동 확인 안 함 / 0 disables periodic checks.
+    pub update_check_hours: u64,
 }
 
 impl Default for HubConfig {
     fn default() -> Self {
-        Self { name: "토스프론트".into(), listen: format!("0.0.0.0:{}", toss_proto::DEFAULT_PORT) }
+        Self {
+            name: "토스프론트".into(),
+            listen: format!("0.0.0.0:{}", toss_proto::DEFAULT_PORT),
+            update_repo: "lscya84/tossfront-desktop".into(),
+            auto_update: false,
+            update_check_hours: 6,
+        }
     }
 }
 
@@ -89,8 +102,16 @@ struct PendingPair {
     decide: oneshot::Sender<bool>,
 }
 
+#[derive(Default)]
+struct LastState {
+    media: Option<Event>,
+    volume: Option<Event>,
+}
+
 struct Shared {
     name: String,
+    config: HubConfig,
+    last: Mutex<HashMap<String, LastState>>,
     dir: PathBuf,
     identity: Identity,
     paired: Mutex<Vec<Paired>>,
@@ -123,12 +144,15 @@ impl Hub {
             }
         };
         let paired = read_json::<Vec<Paired>>(&dir.join("paired.json"))?.unwrap_or_default();
-        let listen = listen_override.unwrap_or(&cfg.listen);
+        let listen = listen_override.map(str::to_string).unwrap_or_else(|| cfg.listen.clone());
+        let listen = listen.as_str();
         let listener = TcpListener::bind(listen).await.with_context(|| format!("포트 열기 실패 / bind {listen}"))?;
         let local_addr = listener.local_addr()?;
         let (events, _) = broadcast::channel(256);
         let shared = Arc::new(Shared {
-            name: cfg.name,
+            name: cfg.name.clone(),
+            config: cfg,
+            last: Mutex::new(HashMap::new()),
             dir: dir.to_path_buf(),
             identity,
             paired: Mutex::new(paired),
@@ -187,6 +211,34 @@ impl Hub {
     /// 지금 연결된 PC (지문, 이름) / Connected PCs (fingerprint, name).
     pub fn connected(&self) -> Vec<(String, String)> {
         self.shared.connectors.lock().unwrap().iter().map(|(fp, (name, _))| (fp.clone(), name.clone())).collect()
+    }
+
+    pub fn config_dir(&self) -> &Path {
+        &self.shared.dir
+    }
+
+    pub fn config(&self) -> &HubConfig {
+        &self.shared.config
+    }
+
+    /// 덱 화면에 알림을 보낸다 / Broadcast an event to local clients.
+    pub fn emit(&self, ev: Event) {
+        let _ = self.shared.events.send(ev);
+    }
+
+    /// 새로 붙은 화면에 줄 현재 상태 / Current state for a newly attached client.
+    pub fn snapshot(&self) -> Vec<Event> {
+        let mut out = Vec::new();
+        let connected = self.connected();
+        let last = self.shared.last.lock().unwrap();
+        for (fp, name) in connected {
+            out.push(Event::Connected { name, fingerprint: fp.clone() });
+            if let Some(l) = last.get(&fp) {
+                out.extend(l.media.iter().cloned());
+                out.extend(l.volume.iter().cloned());
+            }
+        }
+        out
     }
 
     /// 정해진 시간 동안만 새 PC 페어링을 받는다 / Accept new PCs only within this window.
@@ -371,6 +423,7 @@ async fn session(shared: Arc<Shared>, mut tx: Tx, mut rx: Rx, fp: String, name: 
         let mut map = shared.connectors.lock().unwrap();
         if map.get(&fp).map(|(_, t)| t.same_channel(&out_tx)).unwrap_or(false) {
             map.remove(&fp);
+            shared.last.lock().unwrap().remove(&fp);
         }
     }
     let _ = shared.events.send(Event::Disconnected { name, fingerprint: fp });
@@ -385,7 +438,16 @@ async fn pump(shared: &Shared, tx: &mut Tx, rx: &mut Rx, fp: &str, out_rx: &mut 
                 match m.context("PC 응답 없음 / PC timed out")?? {
                     None => return Ok(()),
                     Some(Up::Metrics(metrics)) => { let _ = shared.events.send(Event::Metrics { fingerprint, metrics }); }
-                    Some(Up::Media(media)) => { let _ = shared.events.send(Event::Media { fingerprint, media }); }
+                    Some(Up::Media(media)) => {
+                        let ev = Event::Media { fingerprint: fingerprint.clone(), media };
+                        shared.last.lock().unwrap().entry(fingerprint).or_default().media = Some(ev.clone());
+                        let _ = shared.events.send(ev);
+                    }
+                    Some(Up::Volume { level, muted }) => {
+                        let ev = Event::Volume { fingerprint: fingerprint.clone(), level, muted };
+                        shared.last.lock().unwrap().entry(fingerprint).or_default().volume = Some(ev.clone());
+                        let _ = shared.events.send(ev);
+                    }
                     Some(Up::Result { id, ok, error }) => { let _ = shared.events.send(Event::Result { fingerprint, id, ok, error }); }
                     Some(Up::Ping { t }) => wire::send(tx, &Down::Pong { t }).await?,
                     Some(_) => {}

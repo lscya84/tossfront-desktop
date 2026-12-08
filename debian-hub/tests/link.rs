@@ -128,6 +128,16 @@ async fn pair_connect_command_and_reject_strangers() {
     assert!(!ok);
     assert!(err.unwrap().contains("not allowed"));
 
+    // 4-1) 볼륨 지정은 Windows 전용: Linux에서는 실패 결과가 돌아온다
+    // Absolute volume is Windows-only: on Linux a failed result comes back
+    let id = hub.send_command(Action::SetVolume { level: 35 }, None).unwrap();
+    let ok = next_event(&mut events, |e| match e {
+        Event::Result { id: i, ok, .. } if i == id => Some(ok),
+        _ => None,
+    })
+    .await;
+    assert!(!ok);
+
     // 5) 지표 일시정지 / activity pause reaches the PC
     hub.set_active(false);
     wait_state(&pc, |s| !s.active).await;

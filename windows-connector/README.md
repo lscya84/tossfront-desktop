@@ -24,6 +24,7 @@ PC 정보와 명령을 토스프론트로 주고받는 트레이 앱. 콘솔 창
 - CPU 온도: HWiNFO의 Shared Memory Support가 켜져 있을 때만. 커널 드라이버(WinRing0/PawnIO)는 넣지 않는다.
 - 토스프론트 화면이 꺼지면(`activity` false) 수집을 멈추고 NVML도 해제한다.
 - AMD GPU 값은 아직 없음(`—`).
+- 볼륨: 기본 출력 장치 볼륨(0~100)·음소거를 0.3초마다 확인해 바뀔 때만 보낸다. `set_volume`, `set_mute`로 바로 지정 가능(슬라이더용).
 
 ## 파일 / Files
 - 설정: `%APPDATA%\TossConnector\config.json`

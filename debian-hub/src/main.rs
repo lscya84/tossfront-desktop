@@ -17,7 +17,9 @@ const HELP: &str = "tossfront-hub <명령 / command>
                                    예: '{\"kind\":\"media_key\",\"key\":\"play_pause\"}'
   list                             페어링 목록 / list paired PCs
   unpair <지문 앞부분>             페어링 삭제 / remove a PC
-  info                             이름·지문 / name and fingerprint";
+  info                             이름·지문·버전 / name, fingerprint, version
+  update                           GitHub 새 버전 설치 / install a newer release
+                                   예: '{\"kind\":\"set_volume\",\"level\":35}'";
 
 fn config_dir() -> Result<PathBuf> {
     if let Some(d) = std::env::var_os("TOSSFRONT_HUB_HOME") {
@@ -54,6 +56,7 @@ async fn main() -> Result<()> {
         Some("serve") => {
             let listen = args.iter().position(|a| a == "--listen").and_then(|i| args.get(i + 1)).map(String::as_str);
             let hub = Hub::start(&config_dir()?, listen).await?;
+            tokio::spawn(tossfront_hub::update::watch(hub.clone()));
             let socket = local::default_socket_path();
             tokio::select! {
                 r = local::serve(hub, &socket) => r?,
@@ -110,8 +113,60 @@ async fn main() -> Result<()> {
         Some("unpair") if args.len() >= 2 => {
             println!("{}", request(&mut open().await?, json!({"op": "unpair", "fingerprint": args[1]}), "unpaired").await?)
         }
+        Some("update") => update().await?,
         Some("info") => println!("{}", request(&mut open().await?, json!({"op": "info"}), "info").await?),
         _ => println!("{HELP}"),
+    }
+    Ok(())
+}
+
+async fn update() -> Result<()> {
+    use tossfront_hub::update;
+    println!("지금 버전 / current: {}", update::CURRENT);
+    match open().await {
+        // 실행 중인 수신기가 받아서 스스로 재시작 / The running hub installs and restarts itself.
+        Ok(mut io) => {
+            let v = request(&mut io, json!({"op": "update_check"}), "update").await?;
+            if v["event"] == "error" {
+                bail!("{}", v["message"]);
+            }
+            if v["available"] != true {
+                println!("이미 최신이에요 / already up to date");
+                return Ok(());
+            }
+            println!("새 버전 / latest: {}", v["latest"]);
+            io.send(json!({"op": "update_apply"}).to_string()).await?;
+            while let Some(line) = io.next().await {
+                let v: Value = serde_json::from_str(&line?)?;
+                match v["event"].as_str().unwrap_or_default() {
+                    "updating" => println!("설치 중… / installing…"),
+                    "update_failed" => bail!("{}", v["reason"]),
+                    _ => {}
+                }
+            }
+            println!("수신기가 새 버전으로 다시 시작했어요 / hub restarted");
+        }
+        // 수신기가 꺼져 있으면 직접 교체 / Hub not running: replace the binary directly.
+        Err(_) => {
+            let dir = config_dir()?;
+            let repo = std::fs::read_to_string(dir.join("hub.json"))
+                .ok()
+                .and_then(|s| serde_json::from_str::<tossfront_hub::HubConfig>(&s).ok())
+                .unwrap_or_default()
+                .update_repo;
+            let rel = tokio::task::spawn_blocking({
+                let dir = dir.clone();
+                move || update::check(&repo, &dir)
+            })
+            .await??;
+            let Some(rel) = rel else {
+                println!("이미 최신이에요 / already up to date");
+                return Ok(());
+            };
+            println!("{} 설치 중… / installing…", rel.version);
+            let exe = tokio::task::spawn_blocking(move || update::install(&rel, &dir)).await??;
+            println!("설치 완료 / installed: {}", exe.display());
+        }
     }
     Ok(())
 }
