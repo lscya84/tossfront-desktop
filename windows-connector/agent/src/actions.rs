@@ -13,7 +13,38 @@ pub fn execute(action: &Action, allowed: &[CommandEntry]) -> Result<()> {
         Action::Run { name } => run(name, allowed),
         Action::Sleep => platform::sleep(),
         Action::Lock => platform::lock(),
+        Action::Shutdown { minutes } => shutdown(*minutes),
+        Action::CancelShutdown => cancel_shutdown(),
     }
+}
+
+/// 예약된 종료 시각(밀리초). 커넥터가 예약한 것만 안다.
+/// Scheduled shutdown time (epoch ms); only shutdowns scheduled through the connector are known.
+static SHUTDOWN_AT: std::sync::Mutex<Option<u64>> = std::sync::Mutex::new(None);
+
+pub fn shutdown_at() -> Option<u64> {
+    let mut at = SHUTDOWN_AT.lock().unwrap();
+    if at.is_some_and(|t| t + 60_000 < toss_proto::wire::now_ms()) {
+        *at = None;
+    }
+    *at
+}
+
+fn shutdown(minutes: u16) -> Result<()> {
+    if minutes > 24 * 60 {
+        bail!("최대 24시간 / at most 24 hours");
+    }
+    // 이미 예약돼 있으면 먼저 취소(Windows는 중복 예약을 거부) / Cancel any existing schedule first.
+    let _ = platform::cancel_shutdown();
+    platform::shutdown(minutes as u32 * 60)?;
+    *SHUTDOWN_AT.lock().unwrap() = Some(toss_proto::wire::now_ms() + minutes as u64 * 60_000);
+    Ok(())
+}
+
+fn cancel_shutdown() -> Result<()> {
+    let r = platform::cancel_shutdown();
+    *SHUTDOWN_AT.lock().unwrap() = None;
+    r
 }
 
 /// 허용 목록에 있는 이름만 실행. 토스프론트는 프로그램 경로를 보낼 수 없다.
@@ -77,6 +108,31 @@ mod platform {
         unsafe { LockWorkStation()? };
         Ok(())
     }
+
+    fn shutdown_exe(args: &[&str]) -> Result<std::process::ExitStatus> {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        Ok(std::process::Command::new("shutdown").args(args).creation_flags(CREATE_NO_WINDOW).status()?)
+    }
+
+    /// Windows 기본 종료 명령(관리자 권한 불필요) / Built-in shutdown.exe; no admin rights needed.
+    pub fn shutdown(seconds: u32) -> Result<()> {
+        let secs = seconds.to_string();
+        let st = shutdown_exe(&["/s", "/t", &secs, "/c", "토스프론트에서 예약한 종료 / Shutdown requested from Tossfront"])?;
+        if !st.success() {
+            bail!("종료 예약 실패 / shutdown failed ({st})");
+        }
+        Ok(())
+    }
+
+    pub fn cancel_shutdown() -> Result<()> {
+        // 예약이 없으면 1116 / exits 1116 when nothing is scheduled
+        let st = shutdown_exe(&["/a"])?;
+        if !st.success() && st.code() != Some(1116) {
+            bail!("종료 취소 실패 / cancel failed ({st})");
+        }
+        Ok(())
+    }
 }
 
 #[cfg(not(windows))]
@@ -93,6 +149,12 @@ mod platform {
         bail!("Windows 전용 / Windows only")
     }
     pub fn lock() -> Result<()> {
+        bail!("Windows 전용 / Windows only")
+    }
+    pub fn shutdown(_: u32) -> Result<()> {
+        bail!("Windows 전용 / Windows only")
+    }
+    pub fn cancel_shutdown() -> Result<()> {
         bail!("Windows 전용 / Windows only")
     }
 }

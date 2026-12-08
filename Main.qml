@@ -178,6 +178,23 @@ Window {
     }
     property bool powerSheet: false
     property int shutdownMinutes: 0
+    // PC 종료 예약 시각(밀리초, 커넥터가 알려줌) / Scheduled PC shutdown time reported by the connector
+    readonly property double shutdownAt: pcConnected && typeof hub.shutdown_at === "number" ? hub.shutdown_at : 0
+    property bool powerBusy: false
+    function powerCall(body) {
+        powerBusy = true
+        const req = new XMLHttpRequest()
+        req.onreadystatechange = function() {
+            if (req.readyState !== XMLHttpRequest.DONE) return
+            root.powerBusy = false
+            if (req.status !== 200) { root.notify(body.cancel ? "종료 예약을 취소하지 못했어요" : "PC를 종료하지 못했어요"); return }
+            root.powerSheet = false
+            root.notify(body.cancel ? "종료 예약을 취소했어요" : body.minutes ? body.minutes + "분 뒤 PC가 꺼져요" : "PC를 종료하고 있어요")
+        }
+        req.open("POST", "http://127.0.0.1:47821/power")
+        req.setRequestHeader("X-Toss-Launcher", "hub-ui")
+        req.send(JSON.stringify(body))
+    }
     property int saverDelayMs: 60000
     property bool saver: false
     property int clockSlot: 0
@@ -864,7 +881,13 @@ Window {
                 id: powerControls
                 anchors.centerIn: parent; width: parent.width - 64; spacing: 14
                 Label { text: "PC를 종료하시겠습니까?"; font.pixelSize: 36; font.bold: true }
-                Label { text: "현재 PC 커넥터는 종료 명령을 지원하지 않아요."; width: parent.width; wrapMode: Text.WordWrap; font.pixelSize: 23 }
+                Label {
+                    width: parent.width; wrapMode: Text.WordWrap; font.pixelSize: 23
+                    color: root.shutdownAt ? "#3182f6" : "#4e5968"
+                    text: !root.pcConnected ? "PC 연결을 확인해 주세요"
+                        : root.shutdownAt ? Qt.formatTime(new Date(root.shutdownAt), "h:mm AP") + "에 종료 예약됨 · " + Math.max(0, Math.ceil((root.shutdownAt - root.clock.getTime()) / 60000)) + "분 남음"
+                        : "종료 시점을 고른 뒤 아래에서 실행해 주세요"
+                }
                 Repeater {
                     model: [0, 15, 30, 60]
                     delegate: RowButton {
@@ -873,6 +896,19 @@ Window {
                         detail: root.shutdownMinutes === modelData ? "선택됨" : ""
                         onActivated: root.shutdownMinutes = modelData
                     }
+                }
+                RowButton {
+                    label: root.shutdownMinutes ? root.shutdownMinutes + "분 뒤 종료 예약" : "지금 종료"
+                    enabled: root.pcConnected && !root.powerBusy
+                    opacity: enabled ? 1 : 0.45
+                    color: "#e8f3ff"
+                    onActivated: root.powerCall({minutes: root.shutdownMinutes})
+                }
+                RowButton {
+                    visible: root.shutdownAt > 0
+                    label: "종료 예약 취소"
+                    enabled: !root.powerBusy
+                    onActivated: root.powerCall({cancel: true})
                 }
                 RowButton { label: "닫기"; onActivated: root.powerSheet = false }
             }

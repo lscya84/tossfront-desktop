@@ -206,6 +206,8 @@ async fn session(
     let mut volume_iv = interval(Duration::from_millis(300));
     volume_iv.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut last_volume: Option<crate::volume::Volume> = None;
+    // 처음 연결되면 한 번 알리고, 이후 바뀔 때만 / Report once on connect, then on change.
+    let mut last_power: Option<Option<u64>> = None;
     let (res_tx, mut res_rx) = mpsc::unbounded_channel::<Up>();
     let mut active = true;
     let mut last_key = String::new();
@@ -282,7 +284,15 @@ async fn session(
                     _ => {}
                 }
             }
-            _ = volume_iv.tick(), if active => {
+            _ = volume_iv.tick() => {
+                let power = crate::actions::shutdown_at();
+                if last_power != Some(power) {
+                    wire::send(&mut tx, &Up::Power { shutdown_at: power }).await?;
+                    last_power = Some(power);
+                }
+                if !active {
+                    continue;
+                }
                 if let Ok(Ok(v)) = tokio::task::spawn_blocking(crate::volume::get).await {
                     if last_volume != Some(v) {
                         wire::send(&mut tx, &Up::Volume { level: v.level, muted: v.muted }).await?;

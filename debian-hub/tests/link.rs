@@ -170,6 +170,16 @@ async fn pair_connect_command_and_reject_strangers() {
         other => panic!("{other:?}"),
     }
 
+    // 4-0b) 종료 예약은 Windows 전용: Linux에서는 실패 결과 / Shutdown is Windows-only: fails on Linux
+    let id = hub.send_command(Action::Shutdown { minutes: 15 }, None).unwrap();
+    let ok = next_event(&mut events, |e| match e {
+        Event::Result { id: i, ok, .. } if i == id => Some(ok),
+        _ => None,
+    })
+    .await;
+    assert!(!ok);
+    assert!(hub.snapshot().iter().any(|e| matches!(e, Event::Power { shutdown_at: None, .. })));
+
     // 4-1) 볼륨 지정은 Windows 전용: Linux에서는 실패 결과가 돌아온다
     // Absolute volume is Windows-only: on Linux a failed result comes back
     let id = hub.send_command(Action::SetVolume { level: 35 }, None).unwrap();
