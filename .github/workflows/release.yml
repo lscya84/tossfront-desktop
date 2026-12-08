@@ -76,9 +76,11 @@ jobs:
       - shell: bash
         run: |
           mkdir dist
-          cp target/release/bundle/msi/*.msi dist/
+          # 트레이 앱이 이 이름으로 업데이트를 찾는다 / The tray app looks for this exact name.
+          cp target/release/bundle/msi/*.msi dist/toss-connector-x64.msi
           cp target/release/toss-connector.exe dist/toss-connector-portable.exe
           cp target/release/toss-connector-cli.exe dist/
+          cd dist && sha256sum toss-connector-x64.msi > toss-connector-x64.msi.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: windows
