@@ -16,21 +16,30 @@ Window {
     property date clock: new Date()
     Timer { interval: 1000; repeat: true; running: true; onTriggered: root.clock = new Date() }
     property string page: ""
+    function navigate(target) {
+        if (page === "PC 연결" && target !== page && connector.pairing.active) connector.pairStop()
+        page = target
+    }
     property int previewSize: 26
     FontLoader { id: face; source: "../toss-deck-pilot/pretendard_regular.ttf" }
     DaemonLink { id: connector }
-    Shortcut { sequence: "Escape"; onActivated: root.page ? root.page = "" : Qt.quit() }
+    Shortcut { sequence: "Escape"; onActivated: root.page ? root.navigate("") : Qt.quit() }
     component StatusIcon: Canvas {
         id: glyph
         property string kind
         property bool lit: false
         property string description
-        width: 28; height: 28
+        width: 52; height: 52
+        signal activated()
+        Accessible.role: Accessible.Button
+        Accessible.onPressAction: activated()
+        TapHandler { onTapped: glyph.activated() }
         Accessible.name: description
         onLitChanged: requestPaint()
         onPaint: {
             const c = getContext("2d")
             c.clearRect(0,0,width,height)
+            c.save(); c.translate(12,12)
             c.strokeStyle = lit ? "#3182f6" : "#8b95a1"
             c.fillStyle = c.strokeStyle
             c.lineWidth = 2
@@ -46,6 +55,13 @@ Window {
                     c.moveTo(14-r*0.7071,21-r*0.7071)
                     c.arc(14,21,r,Math.PI*1.25,Math.PI*1.75)
                 }
+            } else if (kind === "settings") {
+                c.arc(14,14,7,0,Math.PI*2)
+                for (let i=0;i<8;i++) {
+                    const a=i*Math.PI/4
+                    c.moveTo(14+8*Math.cos(a),14+8*Math.sin(a))
+                    c.lineTo(14+11*Math.cos(a),14+11*Math.sin(a))
+                }
             } else {
                 c.moveTo(14,3); c.lineTo(14,25); c.lineTo(20,19)
                 c.lineTo(7,8)
@@ -53,6 +69,7 @@ Window {
             }
             c.stroke()
             if (kind === "wifi") { c.beginPath(); c.arc(14,22,1.5,0,Math.PI*2); c.fill() }
+            c.restore()
         }
     }
     component Label: Text {
@@ -80,15 +97,45 @@ Window {
                 Label { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; text: Qt.formatTime(root.clock, "hh:mm"); font.pixelSize: 26; font.bold: true }
                 Row {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
-                    spacing: 20
-                    StatusIcon { kind: "pc"; lit: !!connector.host; description: lit ? "PC 연결됨" : "PC 연결 대기" }
-                    StatusIcon { kind: "wifi"; lit: !!(connector.connected && connector.sys.links && connector.sys.links.wlan); description: lit ? "Wi-Fi 연결됨" : "Wi-Fi 미연결" }
-                    StatusIcon { kind: "bt"; lit: !!(connector.connected && connector.sys.net && connector.sys.net.bt_present); description: lit ? "블루투스 어댑터 감지" : "블루투스 어댑터 미감지" }
+                    spacing: 8
+                    StatusIcon { kind: "pc"; lit: !!connector.host; description: lit ? "PC 연결됨" : "PC 연결 대기"; onActivated: root.navigate("PC 연결") }
+                    StatusIcon { kind: "wifi"; lit: !!(connector.connected && connector.sys.links && connector.sys.links.wlan); description: lit ? "Wi-Fi 연결됨" : "Wi-Fi 미연결"; onActivated: root.navigate("네트워크") }
+                    StatusIcon { kind: "bt"; lit: !!(connector.connected && connector.sys.net && connector.sys.net.bt_present); description: lit ? "블루투스 어댑터 감지" : "블루투스 어댑터 미감지"; onActivated: root.navigate("블루투스") }
+                    StatusIcon { kind: "settings"; lit: root.page === "설정"; description: "설정"; onActivated: root.navigate("설정") }
                 }
             }
             Label { text: root.page || "내 토스프론트"; font.bold: true; font.pixelSize: 52; bottomPadding: 24 }
-            RowButton { visible: root.page !== ""; label: "뒤로"; onActivated: root.page = root.page === "설정" ? "" : "설정" }
-            RowButton { visible: !root.page; label: "설정"; detail: "기기"; onActivated: root.page = "설정" }
+            RowButton { visible: root.page !== ""; label: "뒤로"; onActivated: root.navigate(root.page === "설정" ? "" : "설정") }
+            Label {
+                visible: root.page === "PC 연결"
+                text: connector.host ? connector.host.name + " 연결됨" : "연결된 PC 없음"
+                font.pixelSize: 26
+            }
+            RowButton {
+                visible: root.page === "PC 연결" && connector.connected
+                label: connector.pairing.active ? "페어링 중지" : "새 PC 연결"
+                onActivated: connector.pairing.active ? connector.pairStop() : connector.pairStart()
+            }
+            Label {
+                visible: root.page === "PC 연결" && connector.pairing.active
+                text: connector.pairing.candidate ? "PC 화면과 페어링 코드를 비교해 주세요" : "PC에서 커넥터의 페어링을 시작해 주세요."
+                font.pixelSize: 24
+            }
+            Label {
+                visible: root.page === "PC 연결" && !!connector.pairing.candidate
+                text: connector.pairing.candidate ? String(connector.pairing.candidate.code) : ""
+                font.pixelSize: 44
+            }
+            RowButton {
+                visible: root.page === "PC 연결" && !!connector.pairing.candidate
+                label: "코드가 같아요"
+                onActivated: if (connector.pairing.candidate) connector.pairAccept(connector.pairing.candidate.code)
+            }
+            RowButton {
+                visible: root.page === "PC 연결" && !!connector.pairing.candidate
+                label: "거절"
+                onActivated: connector.pairReject()
+            }
             Repeater {
                 model: root.page === "설정" ? [{n:"네트워크", d:"Wi-Fi · 이더넷"}, {n:"블루투스",d:"기기 연결"},{n:"디스플레이",d:"밝기 · 회전"},{n:"글꼴",d:"프리텐다드"},{n:"글자 크기",d:"미리보기"},{n:"사운드",d:"출력 · 입력"}] : []
                 delegate: RowButton {
@@ -98,7 +145,7 @@ Window {
                 }
             }
             Label {
-                visible: root.page !== "" && root.page !== "설정" && root.page !== "글자 크기"
+                visible: root.page !== "" && root.page !== "설정" && root.page !== "글자 크기" && root.page !== "PC 연결"
                 text: root.page === "글꼴" ? "현재 런처 글꼴: 프리텐다드" : "이 설정의 제어 기능은 아직 연결되지 않았어요."
                 font.pixelSize: 25; wrapMode: Text.WordWrap; width: parent.width
             }

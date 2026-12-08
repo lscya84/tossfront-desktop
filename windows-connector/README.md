@@ -10,3 +10,6 @@
 - 자동 재연결 백오프 최대 30초. CPU 온도는 HWiNFO 공유 메모리가 있을 때만 표시. 커널 드라이버 포함 금지.
 - Windows에서 무콘솔 동작, DPAPI/자격 증명 관리자, 페어링 및 명령 거부를 검증한 뒤 MSI·포터블 빌드/캡처. 미서명 SmartScreen 가능성 명시.
 Upstream: https://github.com/RFLXN/touch-oriented-stream-shell (91093b4a1d4657524d32b1b03e8f5db892ad540e)
+
+## 독립 구현 방향
+원본을 복제하거나 링크하지 않고 새 Rust 코어를 만든다. 전송은 표준 TLS, 인증은 기기별 등록과 갱신·폐기를 사용하고 자격 증명은 OS 저장소에 둔다. Windows 트레이와 CLI가 동일한 자체 코어를 사용한다. 기존 tossd와의 호환을 전제하지 않고 새 Debian 수신기와 나란히 검증한 뒤 전환한다. 현재 원본 커넥터 및 페어링에는 손대지 않는다.
