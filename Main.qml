@@ -18,6 +18,7 @@ Window {
     property var hub: ({connected: [], items: []})
     HoverHandler { cursorShape: root.hub.external_mouse ? Qt.ArrowCursor : Qt.BlankCursor }
     property string volumeNotice: ""
+    Timer { id: volumeNoticeTimer; interval: 3000; onTriggered: root.volumeNotice = "" }
     property bool hubReady: false
     property double pairUntil: 0
     property bool pairing: Date.now() < pairUntil && clock.getTime() < pairUntil
@@ -30,7 +31,8 @@ Window {
                 root.hub = root.hubReady ? JSON.parse(req.responseText) : ({connected: [], items: []})
                 if (root.hub.event === "pair_done" || root.hub.event === "pair_failed") root.pairUntil = 0
             } else if (path === "/volume") {
-                root.volumeNotice = req.status === 200 ? "PC에 요청했어요" : "PC 연결을 확인해 주세요"
+                root.volumeNotice = req.status === 200 ? "" : "PC 연결을 확인해 주세요"
+                if (root.volumeNotice) volumeNoticeTimer.restart()
             } else if (path === "/open" && req.status === 200) {
                 const reply = JSON.parse(req.responseText)
                 if (reply.seconds) root.pairUntil = Date.now() + reply.seconds * 1000
@@ -186,9 +188,19 @@ Window {
         visible: root.page === ""
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 48 }
         height: 90
+        Rectangle {
+            anchors { bottom: parent.top; bottomMargin: 18; horizontalCenter: parent.horizontalCenter }
+            width: Math.min(parent.width, noticeText.implicitWidth + 48)
+            height: 54; radius: 18
+            color: "#191f28"
+            visible: root.volumeNotice !== ""
+            Accessible.role: Accessible.StaticText
+            Accessible.name: root.volumeNotice
+            Label { id: noticeText; anchors.centerIn: parent; text: root.volumeNotice; color: "white"; font.pixelSize: 22 }
+        }
         Label {
             anchors.left: rail.left
-            text: root.volumeNotice || "마스터 볼륨"
+            text: "마스터 볼륨"
             font.pixelSize: 22
             font.bold: true
         }
