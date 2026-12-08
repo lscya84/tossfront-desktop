@@ -74,6 +74,9 @@ pub struct HubEntry {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CommandEntry {
     pub name: String,
+    /// 화면에 보일 이름(덱 버튼이면 버튼 이름) / Display label (deck key label).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
     pub program: String,
     #[serde(default)]
     pub args: Vec<String>,

@@ -1,0 +1,265 @@
+//! 덱 배치와 편집 요청 / Deck layout and editor requests.
+use serde::{Deserialize, Serialize};
+
+use crate::msg::Action;
+
+pub const MIN_GRID: u8 = 2;
+pub const MAX_GRID: u8 = 6;
+/// 버튼 이미지 최대 크기 / Max key image size.
+pub const MAX_IMAGE: usize = 400 * 1024;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeckLayout {
+    #[serde(default = "one")]
+    pub version: u32,
+    pub pages: Vec<DeckPage>,
+}
+
+fn one() -> u32 {
+    1
+}
+
+impl Default for DeckLayout {
+    fn default() -> Self {
+        Self {
+            version: 1,
+            pages: vec![
+                DeckPage { id: "deck".into(), name: "스트림덱".into(), columns: 4, rows: 3, keys: vec![] },
+                DeckPage { id: "home".into(), name: "스마트홈".into(), columns: 3, rows: 3, keys: vec![] },
+            ],
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeckPage {
+    pub id: String,
+    pub name: String,
+    pub columns: u8,
+    pub rows: u8,
+    #[serde(default)]
+    pub keys: Vec<DeckKey>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DeckKey {
+    pub id: String,
+    pub slot: u16,
+    #[serde(default)]
+    pub label: String,
+    #[serde(default = "yes")]
+    pub show_label: bool,
+    /// 마스킹까지 적용한 최종 이미지 sha256 / Final masked image.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    /// 다시 편집용 원본(자르기만) / Cropped source for re-editing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(default)]
+    pub mask: Mask,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bg: Option<String>,
+    #[serde(default)]
+    pub action: KeyAction,
+}
+
+fn yes() -> bool {
+    true
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Mask {
+    None,
+    #[default]
+    Rounded,
+    Circle,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum KeyAction {
+    #[default]
+    None,
+    Pc {
+        action: Action,
+    },
+    Ha {
+        domain: String,
+        service: String,
+        entity_id: String,
+    },
+}
+
+impl DeckLayout {
+    /// 저장 전 검사 / Validate before saving.
+    pub fn validate(&self) -> Result<(), String> {
+        let mut ids = std::collections::HashSet::new();
+        for p in &self.pages {
+            if !(MIN_GRID..=MAX_GRID).contains(&p.columns) || !(MIN_GRID..=MAX_GRID).contains(&p.rows) {
+                return Err(format!("{}: 배열은 2~6 / grid must be 2-6", p.name));
+            }
+            let cells = p.columns as u16 * p.rows as u16;
+            let mut used = std::collections::HashSet::new();
+            for k in &p.keys {
+                if k.slot >= cells {
+                    return Err(format!("{}: 칸 밖의 버튼 / key outside grid", k.label));
+                }
+                if !used.insert(k.slot) {
+                    return Err("같은 칸에 버튼 두 개 / two keys in one slot".into());
+                }
+                if k.id.is_empty() || k.id.len() > 40 || !ids.insert(k.id.clone()) {
+                    return Err("버튼 id 오류 / bad key id".into());
+                }
+                for sha in k.image.iter().chain(k.source.iter()) {
+                    if !is_sha(sha) {
+                        return Err("이미지 이름 오류 / bad image name".into());
+                    }
+                }
+                if let KeyAction::Ha { domain, service, entity_id } = &k.action {
+                    let ok = |s: &str| !s.is_empty() && s.chars().all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.');
+                    if !ok(domain) || !ok(service) || !ok(entity_id) {
+                        return Err("스마트홈 동작 오류 / bad HA action".into());
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// 참조하는 모든 이미지 / Every referenced image.
+    pub fn images(&self) -> Vec<String> {
+        let mut v: Vec<String> = self.pages.iter().flat_map(|p| p.keys.iter()).flat_map(|k| k.image.iter().chain(k.source.iter()).cloned()).collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+
+    pub fn find(&self, page: &str, key: &str) -> Option<&DeckKey> {
+        self.pages.iter().find(|p| p.id == page)?.keys.iter().find(|k| k.id == key)
+    }
+
+    /// 화면에 보이는 HA 엔티티 / HA entities used by keys.
+    pub fn ha_entities(&self) -> Vec<String> {
+        let mut v: Vec<String> = self
+            .pages
+            .iter()
+            .flat_map(|p| p.keys.iter())
+            .filter_map(|k| match &k.action {
+                KeyAction::Ha { entity_id, .. } => Some(entity_id.clone()),
+                _ => None,
+            })
+            .collect();
+        v.sort();
+        v.dedup();
+        v
+    }
+}
+
+pub fn is_sha(s: &str) -> bool {
+    s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit() && !c.is_ascii_uppercase())
+}
+
+/// 커넥터 → 수신기 편집 요청 / Editor requests from the connector.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "snake_case")]
+pub enum HubRequest {
+    GetDeck,
+    /// 다시 편집할 때 원본 이미지 받기 / Fetch an image for re-editing.
+    GetImage {
+        sha: String,
+    },
+    PutImage {
+        sha: String,
+        /// base64 PNG
+        data: String,
+    },
+    PutDeck {
+        layout: DeckLayout,
+    },
+    HaStatus,
+    HaConfig {
+        url: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        token: Option<String>,
+    },
+    HaEntities,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "reply", rename_all = "snake_case")]
+pub enum HubReply {
+    Ok,
+    Error {
+        message: String,
+    },
+    Deck {
+        layout: DeckLayout,
+        images: Vec<String>,
+    },
+    HaStatus {
+        url: String,
+        configured: bool,
+        ok: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    HaEntities {
+        items: Vec<HaEntity>,
+    },
+    Image {
+        sha: String,
+        data: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HaEntity {
+    pub entity_id: String,
+    pub name: String,
+    pub domain: String,
+    pub state: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn default_layout_is_valid() {
+        DeckLayout::default().validate().unwrap();
+    }
+
+    #[test]
+    fn rejects_overlap_and_outside() {
+        let mut l = DeckLayout::default();
+        let key = |id: &str, slot| DeckKey {
+            id: id.into(),
+            slot,
+            label: id.into(),
+            show_label: true,
+            image: None,
+            source: None,
+            mask: Mask::Rounded,
+            bg: None,
+            action: KeyAction::None,
+        };
+        l.pages[0].keys = vec![key("a", 0), key("b", 0)];
+        assert!(l.validate().is_err());
+        l.pages[0].keys = vec![key("a", 12)];
+        assert!(l.validate().is_err());
+        l.pages[0].keys = vec![key("a", 11)];
+        assert!(l.validate().is_ok());
+    }
+
+    #[test]
+    fn key_json_shape() {
+        let k: DeckKey = serde_json::from_str(
+            r#"{"id":"k1","slot":2,"label":"불","mask":"circle","action":{"type":"ha","domain":"light","service":"toggle","entity_id":"light.study"}}"#,
+        )
+        .unwrap();
+        assert!(k.show_label);
+        assert_eq!(k.mask, Mask::Circle);
+        assert!(matches!(k.action, KeyAction::Ha { .. }));
+    }
+}

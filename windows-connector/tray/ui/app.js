@@ -98,6 +98,7 @@ function renderSettings() {
     b.textContent = c.name;
     const small = document.createElement("small");
     small.textContent = [c.program, ...(c.args || [])].join(" ");
+    if (c.label) b.textContent = `${c.label} · 덱 버튼`;
     text.append(b, small);
     const del = document.createElement("button");
     del.textContent = "×";
@@ -165,6 +166,7 @@ $("pair-yes").onclick = () => invoke("pair_confirm", { accept: true });
 $("pair-no").onclick = () => invoke("pair_confirm", { accept: false });
 $("pair-done").onclick = () => go("home");
 $("update").onclick = installUpdate;
+$("edit").onclick = () => invoke("open_editor");
 $("version").onclick = async () => {
   const b = $("version");
   b.textContent = "확인 중…";

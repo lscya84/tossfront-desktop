@@ -1,9 +1,12 @@
 //! 커넥터 ↔ 수신기 전 과정 테스트 / End-to-end connector ↔ hub test.
 use std::time::Duration;
 
+use base64::Engine;
+use sha2::Digest;
 use tokio::sync::broadcast;
 use tokio::time::timeout;
 use toss_agent::{Agent, CommandEntry, HubEntry, LinkState, PairEvent, Pairing, Paths};
+use toss_proto::deck::{DeckKey, HubReply, HubRequest, KeyAction, Mask};
 use toss_proto::msg::Action;
 use toss_proto::tls::Identity;
 use tossfront_hub::{Event, Hub};
@@ -45,7 +48,7 @@ async fn pair_connect_command_and_reject_strangers() {
     pc.config()
         .update(|c| {
             c.device_name = "test-pc".into();
-            c.commands.push(CommandEntry { name: "ok".into(), program: "true".into(), args: vec![] });
+            c.commands.push(CommandEntry { name: "ok".into(), label: None, program: "true".into(), args: vec![] });
         })
         .unwrap();
     let Pairing { events: mut early, confirm: _keep } = pc.pair(&addr);
@@ -127,6 +130,45 @@ async fn pair_connect_command_and_reject_strangers() {
     .await;
     assert!(!ok);
     assert!(err.unwrap().contains("not allowed"));
+
+    // 4-0) 덱 편집: 이미지 → 배치 저장 → 버튼 누르면 PC 명령
+    // Deck editing: image → layout → pressing the key runs the PC command
+    let HubReply::Deck { mut layout, .. } = pc.request(HubRequest::GetDeck).await.unwrap() else { panic!("deck") };
+    let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+    png.extend_from_slice(b"pixels");
+    let sha: String = sha2::Sha256::digest(&png).iter().map(|b| format!("{b:02x}")).collect();
+    let data = base64::engine::general_purpose::STANDARD.encode(&png);
+    assert_eq!(pc.request(HubRequest::PutImage { sha: sha.clone(), data }).await.unwrap(), HubReply::Ok);
+    layout.pages[0].keys.push(DeckKey {
+        id: "ok".into(),
+        slot: 0,
+        label: "실행".into(),
+        show_label: true,
+        image: Some(sha.clone()),
+        source: None,
+        mask: Mask::Rounded,
+        bg: None,
+        action: KeyAction::Pc { action: Action::Run { name: "ok".into() } },
+    });
+    assert_eq!(pc.request(HubRequest::PutDeck { layout: layout.clone() }).await.unwrap(), HubReply::Ok);
+    next_event(&mut events, |e| matches!(e, Event::DeckChanged).then_some(())).await;
+    assert_eq!(hub.deck(), layout);
+    assert!(hub.image(&sha).is_some());
+    hub.press("deck", "ok").await.unwrap();
+    let ok = next_event(&mut events, |e| match e {
+        Event::Result { ok, .. } => Some(ok),
+        _ => None,
+    })
+    .await;
+    assert!(ok);
+    // 없는 이미지를 가리키면 거부 / layouts pointing at missing images are refused
+    layout.pages[0].keys[0].image = Some("a".repeat(64));
+    assert!(pc.request(HubRequest::PutDeck { layout }).await.is_err());
+    // HA 미설정 상태 / HA not configured
+    match pc.request(HubRequest::HaStatus).await.unwrap() {
+        HubReply::HaStatus { configured, .. } => assert!(!configured),
+        other => panic!("{other:?}"),
+    }
 
     // 4-1) 볼륨 지정은 Windows 전용: Linux에서는 실패 결과가 돌아온다
     // Absolute volume is Windows-only: on Linux a failed result comes back

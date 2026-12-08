@@ -1,9 +1,11 @@
 //! 토스프론트 쪽 수신기: PC 커넥터 연결을 받고, 덱 화면에는 로컬 소켓으로 전달한다.
 //! Hub on the Tossfront: accepts PC connectors and relays to the deck UI over a local socket.
+pub mod deck_store;
+pub mod ha;
 pub mod local;
 pub mod update;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -14,10 +16,14 @@ use anyhow::{anyhow, bail, Context, Result};
 use futures_util::StreamExt;
 use serde::{Deserialize, Serialize};
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{broadcast, mpsc, oneshot};
+use tokio::sync::{broadcast, mpsc, oneshot, Notify};
 use tokio::time::{sleep, timeout};
 use tokio_rustls::TlsAcceptor;
+use toss_proto::deck::{DeckLayout, HubReply, HubRequest, KeyAction};
 use toss_proto::msg::{Action, Down, Media, Metrics, Up};
+
+use crate::deck_store::DeckStore;
+use crate::ha::{HaConfig, TileState};
 use toss_proto::tls::{self, Identity};
 use toss_proto::wire::{self, now_ms};
 use toss_proto::PROTOCOL_VERSION;
@@ -67,6 +73,13 @@ pub enum Event {
     },
     PairFailed {
         reason: String,
+    },
+    /// PC 편집기가 덱 배치를 바꿈 / The PC editor changed the deck layout.
+    DeckChanged,
+    /// 스마트홈 타일 상태(엔티티 → 상태) / Smart home tile states.
+    HaStates {
+        ok: bool,
+        states: BTreeMap<String, TileState>,
     },
     /// GitHub에 새 수신기 버전이 있음 / A newer hub release exists on GitHub.
     UpdateAvailable {
@@ -125,6 +138,11 @@ struct LastState {
 }
 
 struct Shared {
+    deck: Mutex<DeckLayout>,
+    store: DeckStore,
+    ha: Mutex<HaConfig>,
+    ha_last: Mutex<Option<Event>>,
+    ha_poke: Notify,
     name: String,
     config: HubConfig,
     last: Mutex<HashMap<String, LastState>>,
@@ -165,7 +183,13 @@ impl Hub {
         let listener = TcpListener::bind(listen).await.with_context(|| format!("포트 열기 실패 / bind {listen}"))?;
         let local_addr = listener.local_addr()?;
         let (events, _) = broadcast::channel(256);
+        let store = DeckStore::new(dir)?;
         let shared = Arc::new(Shared {
+            deck: Mutex::new(store.load()),
+            store,
+            ha: Mutex::new(HaConfig::load(dir)),
+            ha_last: Mutex::new(None),
+            ha_poke: Notify::new(),
             name: cfg.name.clone(),
             config: cfg,
             last: Mutex::new(HashMap::new()),
@@ -179,6 +203,7 @@ impl Hub {
             next_id: AtomicU64::new(1),
             active: AtomicBool::new(true),
         });
+        tokio::spawn(poll_ha(shared.clone()));
         let acceptor = TlsAcceptor::from(tls::server_config(&shared.identity)?);
         let s2 = shared.clone();
         tokio::spawn(async move {
@@ -229,6 +254,29 @@ impl Hub {
         self.shared.connectors.lock().unwrap().iter().map(|(fp, (name, _))| (fp.clone(), name.clone())).collect()
     }
 
+    pub fn deck(&self) -> DeckLayout {
+        self.shared.deck.lock().unwrap().clone()
+    }
+
+    pub fn image(&self, sha: &str) -> Option<Vec<u8>> {
+        self.shared.store.read_image(sha)
+    }
+
+    /// 덱 버튼 누름: PC 명령 또는 HA 호출 / Deck key press: PC command or HA call.
+    pub async fn press(&self, page: &str, key: &str) -> Result<()> {
+        let action = self.deck().find(page, key).map(|k| k.action.clone()).ok_or_else(|| anyhow!("버튼 없음 / no such key"))?;
+        match action {
+            KeyAction::None => Ok(()),
+            KeyAction::Pc { action } => self.send_command(action, None).map(|_| ()),
+            KeyAction::Ha { domain, service, entity_id } => {
+                let cfg = self.shared.ha.lock().unwrap().clone();
+                tokio::task::spawn_blocking(move || cfg.call(&domain, &service, &entity_id)).await??;
+                self.shared.ha_poke.notify_one();
+                Ok(())
+            }
+        }
+    }
+
     pub fn config_dir(&self) -> &Path {
         &self.shared.dir
     }
@@ -245,6 +293,7 @@ impl Hub {
     /// 새로 붙은 화면에 줄 현재 상태 / Current state for a newly attached client.
     pub fn snapshot(&self) -> Vec<Event> {
         let mut out = Vec::new();
+        out.extend(self.shared.ha_last.lock().unwrap().iter().cloned());
         let connected = self.connected();
         let last = self.shared.last.lock().unwrap();
         for (fp, name) in connected {
@@ -280,6 +329,9 @@ impl Hub {
     /// 덱 화면이 꺼지면 false: PC가 지표 수집을 멈춘다 / false makes PCs stop collecting metrics.
     pub fn set_active(&self, active: bool) {
         self.shared.active.store(active, Ordering::Relaxed);
+        if active {
+            self.shared.ha_poke.notify_one();
+        }
         for (_, tx) in self.shared.connectors.lock().unwrap().values() {
             let _ = tx.send(Down::Activity { active });
         }
@@ -433,7 +485,7 @@ async fn session(shared: Arc<Shared>, mut tx: Tx, mut rx: Rx, fp: String, name: 
     let _ = shared.events.send(Event::Connected { name: name.clone(), fingerprint: fp.clone() });
     tracing::info!("PC 연결 / connected: {name}");
 
-    let result = pump(&shared, &mut tx, &mut rx, &fp, &mut out_rx).await;
+    let result = pump(&shared, &mut tx, &mut rx, &fp, &out_tx, &mut out_rx).await;
 
     {
         let mut map = shared.connectors.lock().unwrap();
@@ -446,7 +498,14 @@ async fn session(shared: Arc<Shared>, mut tx: Tx, mut rx: Rx, fp: String, name: 
     result
 }
 
-async fn pump(shared: &Shared, tx: &mut Tx, rx: &mut Rx, fp: &str, out_rx: &mut mpsc::UnboundedReceiver<Down>) -> Result<()> {
+async fn pump(
+    shared: &Arc<Shared>,
+    tx: &mut Tx,
+    rx: &mut Rx,
+    fp: &str,
+    out_tx: &mpsc::UnboundedSender<Down>,
+    out_rx: &mut mpsc::UnboundedReceiver<Down>,
+) -> Result<()> {
     loop {
         tokio::select! {
             m = timeout(IDLE_TIMEOUT, wire::recv::<_, Up>(rx)) => {
@@ -466,6 +525,14 @@ async fn pump(shared: &Shared, tx: &mut Tx, rx: &mut Rx, fp: &str, out_rx: &mut 
                     }
                     Some(Up::Result { id, ok, error }) => { let _ = shared.events.send(Event::Result { fingerprint, id, ok, error }); }
                     Some(Up::Ping { t }) => wire::send(tx, &Down::Pong { t }).await?,
+                    Some(Up::Request { id, req }) => {
+                        let s = shared.clone();
+                        let reply_tx = out_tx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let reply = handle_request(&s, req);
+                            let _ = reply_tx.send(Down::Reply { id, reply });
+                        });
+                    }
                     Some(_) => {}
                 }
             }
@@ -474,6 +541,91 @@ async fn pump(shared: &Shared, tx: &mut Tx, rx: &mut Rx, fp: &str, out_rx: &mut 
                 wire::send(tx, &d).await?;
                 if bye { return Ok(()); }
             }
+        }
+    }
+}
+
+/// 편집기 요청 처리(파일·HA 호출이 있어 블로킹 스레드에서) / Editor requests, run on a blocking thread.
+fn handle_request(shared: &Shared, req: HubRequest) -> HubReply {
+    let err = |e: anyhow::Error| HubReply::Error { message: format!("{e:#}") };
+    match req {
+        HubRequest::GetDeck => HubReply::Deck { layout: shared.deck.lock().unwrap().clone(), images: shared.store.images() },
+        HubRequest::GetImage { sha } => match shared.store.read_image(&sha) {
+            Some(bytes) => {
+                use base64::Engine;
+                HubReply::Image { sha, data: base64::engine::general_purpose::STANDARD.encode(bytes) }
+            }
+            None => HubReply::Error { message: "이미지 없음 / no image".into() },
+        },
+        HubRequest::PutImage { sha, data } => match shared.store.put_image(&sha, &data) {
+            Ok(()) => HubReply::Ok,
+            Err(e) => err(e),
+        },
+        HubRequest::PutDeck { layout } => match shared.store.put_layout(&layout) {
+            Ok(()) => {
+                *shared.deck.lock().unwrap() = layout;
+                let _ = shared.events.send(Event::DeckChanged);
+                shared.ha_poke.notify_one();
+                HubReply::Ok
+            }
+            Err(e) => err(e),
+        },
+        HubRequest::HaStatus => {
+            let cfg = shared.ha.lock().unwrap().clone();
+            ha_status(&cfg)
+        }
+        HubRequest::HaConfig { url, token } => match HaConfig::save(&shared.dir, &url, token.as_deref()) {
+            Ok(cfg) => {
+                *shared.ha.lock().unwrap() = cfg.clone();
+                shared.ha_poke.notify_one();
+                ha_status(&cfg)
+            }
+            Err(e) => err(e),
+        },
+        HubRequest::HaEntities => {
+            let cfg = shared.ha.lock().unwrap().clone();
+            match cfg.entities() {
+                Ok(items) => HubReply::HaEntities { items },
+                Err(e) => err(e),
+            }
+        }
+    }
+}
+
+fn ha_status(cfg: &HaConfig) -> HubReply {
+    let check = if cfg.configured() { cfg.check().err().map(|e| format!("{e:#}")) } else { None };
+    HubReply::HaStatus { url: cfg.url.clone(), configured: cfg.configured(), ok: cfg.configured() && check.is_none(), error: check }
+}
+
+/// 덱이 켜져 있고 HA 버튼이 있을 때 3초마다 상태 확인, 바뀌면 알림
+/// Poll HA every 3 s while the deck is active and has HA keys; emit on change.
+async fn poll_ha(shared: Arc<Shared>) {
+    loop {
+        let wanted = shared.deck.lock().unwrap().ha_entities();
+        let cfg = shared.ha.lock().unwrap().clone();
+        if shared.active.load(Ordering::Relaxed) && cfg.configured() && !wanted.is_empty() {
+            let result = tokio::task::spawn_blocking(move || cfg.states(&wanted)).await;
+            let ev = match result {
+                Ok(Ok(states)) => Event::HaStates { ok: true, states },
+                Ok(Err(e)) => {
+                    tracing::debug!("HA 상태 실패 / HA states failed: {e:#}");
+                    Event::HaStates { ok: false, states: BTreeMap::new() }
+                }
+                Err(_) => Event::HaStates { ok: false, states: BTreeMap::new() },
+            };
+            let changed = {
+                let mut last = shared.ha_last.lock().unwrap();
+                let changed = last.as_ref() != Some(&ev);
+                *last = Some(ev.clone());
+                changed
+            };
+            if changed {
+                let _ = shared.events.send(ev);
+            }
+        }
+        tokio::select! {
+            _ = sleep(Duration::from_secs(3)) => {}
+            _ = shared.ha_poke.notified() => {}
         }
     }
 }

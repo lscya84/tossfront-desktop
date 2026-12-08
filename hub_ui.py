@@ -1,16 +1,20 @@
 """Loopback-only UI adapter for the new hub's local control socket."""
+import base64
 import json
 import socket
 import subprocess
 import threading
 import time
-from http.server import BaseHTTPRequestHandler, HTTPServer
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 SOCKET = Path.home() / ".local/state/tossfront-hub/runtime/tossfront-hub.sock"
 DECK_FILE = Path.home() / ".local/state/toss-debian-launcher/deck.json"
 ADDRESS = ("127.0.0.1", 47821)
 state = {"event": "", "candidate": None}
+# PC 커넥터 편집기에서 만든 배치(수신기 저장)와 HA 상태 / Layout edited on the PC (stored by the hub) and HA states
+hub_deck = {"layout": None, "ha": {"ok": False, "states": {}}}
+images = {}
 lock = threading.Lock()
 volumes = {}
 metric_history = {}
@@ -60,6 +64,10 @@ def watch():
                             metric_history.pop(event.get("fingerprint"), None)
                         elif kind in ("pair_done","pair_failed"):
                             state.update(event=kind,candidate=None)
+                        elif kind == "deck_changed":
+                            hub_deck["layout"] = None
+                        elif kind == "ha_states":
+                            hub_deck["ha"] = {"ok": event.get("ok") is True, "states": event.get("states") or {}}
         except (OSError, ValueError):
             pass
         with lock:
@@ -145,6 +153,18 @@ def run_named(target, name):
                 return event.get("ok") is True
     return False
 
+def hub_layout():
+    with lock:
+        layout = hub_deck["layout"]
+    if layout is None:
+        try:
+            layout = request({"op":"get_deck"},"deck").get("layout")
+        except (OSError, ValueError):
+            return None
+        with lock:
+            hub_deck["layout"] = layout
+    return layout
+
 def external_mouse():
     for entry in Path("/sys/class/input").glob("event*"):
         try:
@@ -172,7 +192,32 @@ class Handler(BaseHTTPRequestHandler):
     def allowed(self):
         return self.headers.get("Host") == "127.0.0.1:47821" and self.headers.get("X-Toss-Launcher") == "hub-ui"
 
+    def image(self, sha):
+        # QML Image는 헤더를 못 붙여 Host만 확인. 이미지는 비밀 정보가 아님
+        # QML Image cannot send headers, so only Host is checked; key images are not secret
+        if self.headers.get("Host") != "127.0.0.1:47821" or len(sha) != 64 or any(c not in "0123456789abcdef" for c in sha):
+            return self.respond(403,{})
+        try:
+            data = images.get(sha)
+            if data is None:
+                reply = request({"op":"get_image","sha":sha},"image")
+                if reply.get("event") != "image":
+                    return self.respond(404,{})
+                data = base64.b64decode(reply["data"])
+                if len(images) > 200:
+                    images.clear()
+                images[sha] = data
+            self.send_response(200)
+            self.send_header("Content-Type","image/png")
+            self.send_header("Cache-Control","max-age=31536000, immutable")
+            self.end_headers()
+            self.wfile.write(data)
+        except (OSError, ValueError, KeyError):
+            self.respond(503,{})
+
     def do_GET(self):
+        if self.path.startswith("/img/"):
+            return self.image(self.path[5:])
         if not self.allowed() or self.path != "/state":
             return self.respond(403,{})
         try:
@@ -184,6 +229,9 @@ class Handler(BaseHTTPRequestHandler):
                 value["volume"] = volumes.get(devices[0]) if len(devices) == 1 else None
                 value["metrics"] = list(metric_history.get(devices[0], ())) if len(devices) == 1 else []
             value["deck"] = load_deck()
+            value["layout"] = hub_layout()
+            with lock:
+                value["ha"] = hub_deck["ha"]
             value["wifi"] = any((d / "carrier").read_text().strip() == "1" for d in Path("/sys/class/net").glob("wl*") if (d / "operstate").read_text().strip() == "up")
             value["bluetooth"] = any(Path("/sys/class/bluetooth").glob("hci*"))
             value["external_mouse"] = external_mouse()
@@ -192,9 +240,19 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(503,{})
 
     def do_POST(self):
-        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check"):
+        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/press"):
             return self.respond(403,{})
         try:
+            if self.path == "/press":
+                size = int(self.headers.get("Content-Length","0"))
+                if not 1 <= size <= 256:
+                    return self.respond(400,{})
+                data = json.loads(self.rfile.read(size))
+                page, key = data.get("page"), data.get("key")
+                if not isinstance(page,str) or not isinstance(key,str):
+                    return self.respond(400,{})
+                result = request({"op":"press","page":page,"key":key},"pressed",timeout=12)
+                return self.respond(200 if result.get("ok") else 502,result)
             if self.path == "/update-check":
                 start_update_check()
                 return self.respond(202, {})
@@ -262,4 +320,5 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     threading.Thread(target=watch,daemon=True).start()
-    HTTPServer(ADDRESS,Handler).serve_forever()
+    # 버튼 이미지 여러 장을 동시에 받도록 스레드 서버 / Threaded so several key images load at once
+    ThreadingHTTPServer(ADDRESS,Handler).serve_forever()

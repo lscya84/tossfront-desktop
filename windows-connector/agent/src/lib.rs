@@ -11,6 +11,7 @@ pub mod volume;
 
 use anyhow::Result;
 use tokio::sync::{mpsc, oneshot, watch};
+use toss_proto::deck::{HubReply, HubRequest};
 use toss_proto::tls::Identity;
 
 use client::{Control, Ctx};
@@ -21,6 +22,7 @@ pub use status::{LinkState, Status, Tone};
 /// 실행 중인 커넥터 / A running connector.
 pub struct Agent {
     ctl: mpsc::UnboundedSender<Control>,
+    reqs: mpsc::UnboundedSender<client::ReqItem>,
     status: watch::Receiver<Status>,
     config: ConfigStore,
     identity: Identity,
@@ -50,9 +52,10 @@ impl Agent {
         let config = ConfigStore::new(paths.config_file());
         let (st_tx, st_rx) = watch::channel(Status::default());
         let (ctl_tx, ctl_rx) = mpsc::unbounded_channel();
+        let (req_tx, req_rx) = mpsc::unbounded_channel();
         let rt = tokio::runtime::Handle::current();
-        rt.spawn(client::run(Ctx { config: config.clone(), identity: identity.clone() }, ctl_rx, st_tx));
-        Ok(Self { ctl: ctl_tx, status: st_rx, config, identity, paths, rt })
+        rt.spawn(client::run(Ctx { config: config.clone(), identity: identity.clone() }, ctl_rx, req_rx, st_tx));
+        Ok(Self { ctl: ctl_tx, reqs: req_tx, status: st_rx, config, identity, paths, rt })
     }
 
     pub fn status(&self) -> watch::Receiver<Status> {
@@ -103,6 +106,22 @@ impl Agent {
             }
         });
         Pairing { events: ev_rx, confirm: ok_tx }
+    }
+
+    /// 토스프론트에 편집 요청. 연결돼 있지 않으면 바로 실패.
+    /// Send an editor request to the hub; fails at once when not connected.
+    pub async fn request(&self, req: HubRequest) -> Result<HubReply> {
+        if self.status.borrow().state != LinkState::Connected {
+            anyhow::bail!("토스프론트와 연결되지 않았어요 / not connected");
+        }
+        let (tx, rx) = oneshot::channel();
+        self.reqs.send((req, tx)).map_err(|_| anyhow::anyhow!("커넥터 종료됨 / agent stopped"))?;
+        match tokio::time::timeout(std::time::Duration::from_secs(30), rx).await {
+            Ok(Ok(HubReply::Error { message })) => anyhow::bail!(message),
+            Ok(Ok(r)) => Ok(r),
+            Ok(Err(_)) => anyhow::bail!("요청 중 연결이 끊겼어요 / link dropped"),
+            Err(_) => anyhow::bail!("응답 시간 초과 / timed out"),
+        }
     }
 
     /// 이 PC에서 연결 정보 삭제 / Forget the hub on this PC.

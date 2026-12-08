@@ -40,6 +40,17 @@ pub enum Op {
         fingerprint: String,
     },
     Info,
+    /// 덱 배치 / Deck layout.
+    GetDeck,
+    /// 덱 버튼 누름 / Deck key pressed.
+    Press {
+        page: String,
+        key: String,
+    },
+    /// 버튼 이미지(base64) / Key image as base64.
+    GetImage {
+        sha: String,
+    },
     /// 새 버전 확인 / Check GitHub for a newer hub.
     UpdateCheck,
     /// 새 버전 설치 후 재시작 / Install it and restart.
@@ -92,6 +103,10 @@ async fn client(hub: Hub, sock: UnixStream) -> Result<()> {
                         tokio::spawn(async move { crate::update::apply_and_report(&h).await });
                         Value::Null
                     }
+                    Ok(Op::Press { page, key }) => match hub.press(&page, &key).await {
+                        Ok(()) => json!({"event": "pressed", "page": page, "key": key, "ok": true}),
+                        Err(e) => json!({"event": "pressed", "page": page, "key": key, "ok": false, "message": format!("{e:#}")}),
+                    },
                     Ok(op) => handle(&hub, op),
                     Err(e) => json!({"event": "error", "message": format!("잘못된 요청 / bad request: {e}")}),
                 };
@@ -137,6 +152,14 @@ fn handle(hub: &Hub, op: Op) -> Value {
         Op::Info => {
             json!({"event": "info", "name": hub.name(), "fingerprint": hub.fingerprint(), "listen": hub.local_addr().to_string(), "version": crate::update::CURRENT})
         }
-        Op::UpdateCheck | Op::UpdateApply => Value::Null,
+        Op::GetDeck => json!({"event": "deck", "layout": hub.deck()}),
+        Op::GetImage { sha } => match hub.image(&sha) {
+            Some(bytes) => {
+                use base64::Engine;
+                json!({"event": "image", "sha": sha, "data": base64::engine::general_purpose::STANDARD.encode(bytes)})
+            }
+            None => json!({"event": "error", "message": "이미지 없음 / no image"}),
+        },
+        Op::UpdateCheck | Op::UpdateApply | Op::Press { .. } => Value::Null,
     }
 }

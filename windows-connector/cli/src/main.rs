@@ -87,7 +87,7 @@ async fn main() -> Result<()> {
             println!("{}", serde_json::to_string_pretty(&c.sample())?);
         }
         Some("allow") if args.len() >= 3 => {
-            let entry = CommandEntry { name: args[1].clone(), program: args[2].clone(), args: args[3..].to_vec() };
+            let entry = CommandEntry { name: args[1].clone(), label: None, program: args[2].clone(), args: args[3..].to_vec() };
             let store = toss_agent::ConfigStore::new(paths.config_file());
             store.update(|c| {
                 c.commands.retain(|x| x.name != entry.name);

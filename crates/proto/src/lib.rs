@@ -4,6 +4,7 @@
 //! - 인증: 페어링 때 서로의 인증서 지문을 고정 / Mutual certificate fingerprint pinning set during pairing
 //! - 메시지: 줄 단위 JSON / Newline-delimited JSON
 
+pub mod deck;
 pub mod msg;
 pub mod tls;
 pub mod wire;

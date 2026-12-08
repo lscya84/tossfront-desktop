@@ -116,6 +116,36 @@ Window {
     readonly property var deckItems: hub.deck || Array(15).fill(null)
     readonly property var glyphs: ({app:"▦", game:"✦", work:"▣", web:"◎"})
     Timer { id: deckMessage; interval: 3200; onTriggered: root.deckNotice = "" }
+
+    // PC 커넥터 '덱 편집'에서 만든 배치(수신기에 저장). 스트림덱에 버튼이 있으면 이걸 쓰고, 없으면 위의 기기 로컬 버튼을 쓴다.
+    // Layout edited in the PC connector (stored on the hub). Used when it has keys; otherwise the local deck above.
+    readonly property var hubLayout: hub.layout || null
+    function hubPage(id) {
+        if (!hubLayout || !hubLayout.pages) return null
+        for (let i = 0; i < hubLayout.pages.length; i++) if (hubLayout.pages[i].id === id) return hubLayout.pages[i]
+        return null
+    }
+    readonly property var hubDeckPage: hubPage("deck")
+    readonly property var hubHomePage: hubPage("home")
+    readonly property bool useHubDeck: !!hubDeckPage && hubDeckPage.keys.length > 0
+    property string pressedKey: ""
+    Timer { id: pressedReset; interval: 180; onTriggered: root.pressedKey = "" }
+    function notify(text) { volumeNotice = text; volumeNoticeTimer.restart() }
+    function haOn(state) { return ["on", "open", "playing", "unlocked", "heat", "cool", "heat_cool", "auto", "cleaning"].indexOf(state) >= 0 }
+    function pressHubKey(pageId, key) {
+        const ha = key.action && key.action.type === "ha"
+        if (key.action && key.action.type === "pc" && !pcConnected) { notify("PC 연결을 확인해 주세요"); return }
+        pressedKey = key.id
+        pressedReset.restart()
+        const req = new XMLHttpRequest()
+        req.onreadystatechange = function() {
+            if (req.readyState === XMLHttpRequest.DONE && req.status !== 200)
+                root.notify(ha ? "스마트홈 기기를 확인해 주세요" : "실행하지 못했어요")
+        }
+        req.open("POST", "http://127.0.0.1:47821/press")
+        req.setRequestHeader("X-Toss-Launcher", "hub-ui")
+        req.send(JSON.stringify({page: pageId, key: key.id}))
+    }
     function showDeckMessage(text) { deckNotice = text; deckMessage.restart() }
     function slotTap(i, edit) {
         if (deckBusy) return
@@ -235,6 +265,97 @@ Window {
     component Label: Text {
         font.family: face.name
         color: "#191f28"
+    }
+    // 수신기 배치의 버튼 하나. 이미지는 PC에서 모양(마스킹)까지 적용돼 온다.
+    // One hub-layout key; images arrive already masked by the PC editor.
+    component HubKey: Item {
+        id: hk
+        property var key: null
+        property string pageId: ""
+        property real side: 100
+        property real capH: 30
+        property bool held: false
+        readonly property bool isHa: !!(key && key.action && key.action.type === "ha")
+        readonly property var haState: isHa && root.hub.ha && root.hub.ha.states ? root.hub.ha.states[key.action.entity_id] : null
+        readonly property bool lit: !!haState && root.haOn(haState.state)
+        readonly property bool darkInk: lit || ["#191F28", "#3182F6", "#F04452", "#8B5CF6", "#15C47E"].indexOf(key && key.bg ? key.bg : "") >= 0
+        width: side; height: side + capH
+        Rectangle {
+            id: tileFace
+            width: hk.side; height: hk.side
+            visible: !!hk.key
+            radius: hk.key && hk.key.image ? 0 : 21
+            color: !hk.key || hk.key.image ? "transparent" : hk.lit ? "#3182f6" : (hk.key.bg || "white")
+            scale: hk.key && root.pressedKey === hk.key.id ? 0.92 : 1
+            Behavior on scale { NumberAnimation { duration: 90 } }
+            opacity: hk.isHa && (!(root.hub.ha && root.hub.ha.ok) || (hk.key.image && !hk.lit)) ? 0.45 : 1
+            Accessible.role: Accessible.Button
+            Accessible.name: hk.key ? hk.key.label : ""
+            Accessible.onPressAction: if (hk.key) root.pressHubKey(hk.pageId, hk.key)
+            Image {
+                anchors.fill: parent
+                visible: !!(hk.key && hk.key.image)
+                source: hk.key && hk.key.image ? "http://127.0.0.1:47821/img/" + hk.key.image : ""
+                asynchronous: true; smooth: true; mipmap: true
+                fillMode: Image.PreserveAspectFit
+            }
+            Label {
+                anchors.centerIn: parent
+                width: parent.width - 14
+                visible: !!(hk.key && !hk.key.image)
+                text: hk.key ? hk.key.label : ""
+                horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
+                font.pixelSize: Math.max(17, hk.side * 0.15); font.bold: true
+                color: hk.darkInk ? "white" : "#191f28"
+            }
+            // 스마트홈 페이지에서는 위의 스와이프 영역이 탭을 넘겨준다 / On the smart home page the swipe area forwards taps
+            MouseArea {
+                anchors.fill: parent
+                enabled: !!hk.key
+                onPressAndHold: { hk.held = true; root.notify("버튼은 PC 커넥터의 '덱 편집'에서 바꿀 수 있어요") }
+                onClicked: {
+                    if (hk.held) { hk.held = false; return }
+                    root.pressHubKey(hk.pageId, hk.key)
+                }
+            }
+        }
+        Label {
+            y: hk.side + 4
+            width: hk.side
+            visible: !!(hk.key && hk.key.image && hk.key.show_label)
+            text: hk.key ? hk.key.label : ""
+            horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+            font.pixelSize: 17; color: "#4e5968"
+        }
+    }
+    component HubGrid: Item {
+        id: hg
+        property var page: null
+        property real maxHeight: 400
+        readonly property int cols: page ? page.columns : 4
+        readonly property int rows: page ? page.rows : 3
+        readonly property real gap: root.deckGap
+        readonly property real capH: 30
+        readonly property real side: Math.max(48, Math.min((width - gap * (cols - 1)) / cols, (maxHeight - rows * capH - gap * (rows - 1)) / rows))
+        height: rows * (side + capH) + gap * (rows - 1)
+        function keyAt(slot) {
+            if (!page) return null
+            for (let i = 0; i < page.keys.length; i++) if (page.keys[i].slot === slot) return page.keys[i]
+            return null
+        }
+        Grid {
+            anchors.horizontalCenter: parent.horizontalCenter
+            columns: hg.cols; columnSpacing: hg.gap; rowSpacing: hg.gap
+            Repeater {
+                model: hg.cols * hg.rows
+                delegate: HubKey {
+                    required property int index
+                    key: hg.keyAt(index)
+                    pageId: hg.page ? hg.page.id : ""
+                    side: hg.side; capH: hg.capH
+                }
+            }
+        }
     }
     component RowButton: Rectangle {
         property string label
@@ -403,7 +524,14 @@ Window {
                 width: parent.width
                 readonly property real tileGap: root.deckGap
                 readonly property real tileSide: (width - 4 * tileGap) / 5
-                height: 3 * tileSide + 2 * tileGap + (deckHint.visible ? 38 : 0)
+                height: (root.useHubDeck ? hubDeckGrid.height : 3 * tileSide + 2 * tileGap) + (deckHint.visible ? 38 : 0)
+                HubGrid {
+                    id: hubDeckGrid
+                    visible: root.useHubDeck
+                    width: parent.width
+                    page: root.hubDeckPage
+                    maxHeight: 3 * deckGridSection.tileSide + 2 * deckGridSection.tileGap
+                }
                 Label {
                     id: deckHint
                     visible: root.moveSlot >= 0 || root.deckNotice !== ""
@@ -412,6 +540,7 @@ Window {
                 }
                 Grid {
                     y: deckHint.visible ? 38 : 0
+                    visible: !root.useHubDeck
                     width: parent.width; columns: 5; spacing: deckGridSection.tileGap
                     Repeater {
                         model: 15
@@ -437,6 +566,28 @@ Window {
                             }
                         }
                     }
+                }
+            }
+            Item {
+                id: homeSection
+                visible: root.page === "" && root.homePage === 1
+                width: parent.width
+                readonly property bool hasKeys: !!root.hubHomePage && root.hubHomePage.keys.length > 0
+                height: hasKeys ? homeGrid.height : 240
+                HubGrid {
+                    id: homeGrid
+                    visible: homeSection.hasKeys
+                    width: parent.width
+                    page: root.hubHomePage
+                    maxHeight: root.height - 48 - 166 - 90 - root.deckGap - 8
+                }
+                Label {
+                    visible: !homeSection.hasKeys
+                    anchors.centerIn: parent
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap
+                    text: "PC 커넥터 '덱 편집'의 스마트홈 탭에서 버튼을 추가해 주세요"
+                    color: "#8b95a1"; font.pixelSize: 23
                 }
             }
             Label { visible: root.page !== "" && root.page !== "설정"; text: root.page; font.bold: true; font.pixelSize: 52; bottomPadding: 24 }
@@ -505,14 +656,23 @@ Window {
     MouseArea {
         anchors { left: parent.left; right: parent.right; top: parent.top; bottom: footer.top; topMargin: root.homePage === 0 ? 790 : 150 }
         enabled: root.page === "" && !root.saver && !root.powerSheet
+        // 스와이프가 아닌 탭·길게 누름은 아래 스마트홈 버튼으로 넘긴다
+        // Taps and long presses that are not swipes pass through to smart home keys below
+        propagateComposedEvents: true
         property real startX: 0
         property real startY: 0
-        onPressed: (mouse) => { startX = mouse.x; startY = mouse.y }
+        property bool swiped: false
+        onPressed: (mouse) => { startX = mouse.x; startY = mouse.y; swiped = false }
         onReleased: (mouse) => {
             const dx = mouse.x - startX
-            if (Math.abs(dx) >= 70 && Math.abs(dx) > Math.abs(mouse.y - startY))
+            const dy = mouse.y - startY
+            if (Math.abs(dx) >= 70 && Math.abs(dx) > Math.abs(dy)) {
+                swiped = true
                 root.homePage = dx < 0 ? 1 : 0
+            } else if (Math.abs(dx) > 24 || Math.abs(dy) > 24) swiped = true
         }
+        onClicked: (mouse) => { mouse.accepted = swiped }
+        onPressAndHold: (mouse) => { mouse.accepted = false }
     }
     Item {
         id: footer
