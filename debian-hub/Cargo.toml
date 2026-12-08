@@ -1,0 +1,23 @@
+[package]
+name = "tossfront-hub"
+description = "토스프론트(Debian) 쪽 PC 연결 수신기 / Tossfront-side receiver for the PC connector"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+toss-proto.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+futures-util.workspace = true
+tokio-rustls.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+dirs.workspace = true
+
+[dev-dependencies]
+toss-agent.workspace = true
+tempfile.workspace = true

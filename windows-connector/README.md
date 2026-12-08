@@ -1,15 +1,40 @@
-# Windows 트레이 커넥터
-상태: 요구사항 및 통합 설계. 실행 파일 미구현.
-기존 toss-connector CLI와 페어링은 그대로 운용한다.
+# 토스 커넥터 (Windows 트레이) / Toss Connector
 
-- 기존 소스의 라이선스 또는 재사용 허락을 확인한 뒤 Rust core/CLI/Tauri 2 앱으로 분리한다. 검증 전 원본 소스를 이 저장소에 복제하지 않는다.
-- 앱은 Windows GUI subsystem, single-instance, autostart 플러그인을 사용한다. 연결/대기/오류 상태에 맞춰 트레이 아이콘을 바꾸고 실제 상태 전환에만 한 번 알린다.
-- 상태 창: 280×360, 테두리 없음, 트레이 근처, 포커스 이탈 시 숨김. 연결·지연·암호화, CPU/GPU/RAM/온도. 새 기기 연결과 설정만 제공.
-- 트레이 메뉴: 상태, 열기, 일시정지/재개, 로그 폴더, 종료. 페어링은 기존 암호화 절차와 양쪽 코드 확인을 보존한다.
-- 설정: 로그인 자동 시작, 지표 주기, 페어링 삭제, 명령 허용 목록, 하단 버전. 설정은 %APPDATA%/TossConnector/config.json, 로그는 %LOCALAPPDATA%/TossConnector/logs 최대 5개. 키는 Windows 자격 증명 관리자에 저장하고 평문 자동 복사 금지.
-- 자동 재연결 백오프 최대 30초. CPU 온도는 HWiNFO 공유 메모리가 있을 때만 표시. 커널 드라이버 포함 금지.
-- Windows에서 무콘솔 동작, DPAPI/자격 증명 관리자, 페어링 및 명령 거부를 검증한 뒤 MSI·포터블 빌드/캡처. 미서명 SmartScreen 가능성 명시.
-Upstream: https://github.com/RFLXN/touch-oriented-stream-shell (91093b4a1d4657524d32b1b03e8f5db892ad540e)
+PC 정보와 명령을 토스프론트로 주고받는 트레이 앱. 콘솔 창 없이 트레이에서만 동작한다.
+원본 toss-connector 코드를 복사하지 않은 독립 구현이며, 기존 커넥터·페어링과는 따로 돈다.
 
-## 독립 구현 방향
-원본을 복제하거나 링크하지 않고 새 Rust 코어를 만든다. 전송은 표준 TLS, 인증은 기기별 등록과 갱신·폐기를 사용하고 자격 증명은 OS 저장소에 둔다. Windows 트레이와 CLI가 동일한 자체 코어를 사용한다. 기존 tossd와의 호환을 전제하지 않고 새 Debian 수신기와 나란히 검증한 뒤 전환한다. 현재 원본 커넥터 및 페어링에는 손대지 않는다.
+## 구성 / Layout
+| 경로 | 내용 |
+|---|---|
+| `../crates/proto` | 공통 메시지, TLS 1.3, 지문 고정, 6자리 확인 코드 |
+| `agent` | 연결 유지(최대 30초 백오프), 지표, 미디어, 명령 실행 |
+| `cli` | 개발·점검용 `toss-connector-cli` |
+| `tray` | Tauri 2 트레이 앱 `toss-connector.exe`, MSI |
+| `../debian-hub` | 토스프론트 쪽 수신기 `tossfront-hub` |
+
+## 보안 / Security
+- 양쪽 모두 자체 서명 인증서(ECDSA P-256), TLS 1.3만 허용.
+- 페어링: 토스프론트에서 페어링을 열고(최대 10분) PC에서 주소 입력 → 양쪽 화면에 같은 6자리 코드 → 둘 다 승인해야 저장. 중간자가 끼면 코드가 달라진다.
+- 이후 연결은 서로 저장한 지문이 맞아야만 성립. 페어링 안 된 PC는 수신기가 거부한다.
+- PC 개인키는 Windows 자격 증명 관리자(DPAPI)에 보관. 평문 파일 없음.
+- 토스프론트는 프로그램 경로를 보낼 수 없다. PC 설정의 "실행 허용 프로그램" 이름만 실행된다.
+
+## 지표 / Metrics
+- CPU·RAM: Windows 기본 카운터. GPU 사용률·온도·VRAM: NVIDIA NVML(드라이버 포함).
+- CPU 온도: HWiNFO의 Shared Memory Support가 켜져 있을 때만. 커널 드라이버(WinRing0/PawnIO)는 넣지 않는다.
+- 토스프론트 화면이 꺼지면(`activity` false) 수집을 멈추고 NVML도 해제한다.
+- AMD GPU 값은 아직 없음(`—`).
+
+## 파일 / Files
+- 설정: `%APPDATA%\TossConnector\config.json`
+- 로그: `%LOCALAPPDATA%\TossConnector\logs` (하루 단위, 최대 5개)
+- 자동 시작: 설정 화면 토글(로그인 시, 관리자 권한 불필요)
+
+## 빌드 / Build
+GitHub Actions `ci`가 Windows에서 MSI·포터블 exe를 만들어 아티팩트로 올린다.
+로컬: `cd windows-connector/tray && npx @tauri-apps/cli@2 build`
+
+서명하지 않은 exe·MSI라 처음 실행 때 SmartScreen 경고가 뜰 수 있다.
+
+## 범위 밖 / Not yet
+화면 확장(가상 디스플레이), AMD GPU 지표, QML 덱 연동(수신기 소켓 사용).

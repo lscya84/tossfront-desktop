@@ -1,0 +1,156 @@
+//! 주고받는 메시지 / Messages on the wire.
+use serde::{Deserialize, Serialize};
+
+/// PC 커넥터 → 토스프론트 / Connector → hub.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum Up {
+    Hello {
+        v: u32,
+        name: String,
+        version: String,
+    },
+    PairRequest {
+        v: u32,
+        name: String,
+    },
+    PairConfirm {
+        accept: bool,
+    },
+    Metrics(Metrics),
+    Media(Media),
+    Result {
+        id: u64,
+        ok: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    Ping {
+        t: u64,
+    },
+    Pong {
+        t: u64,
+    },
+    /// 새 버전의 모르는 메시지는 무시 / Unknown messages from newer versions are ignored.
+    #[serde(other)]
+    Unknown,
+}
+
+/// 토스프론트 → PC 커넥터 / Hub → connector.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "t", rename_all = "snake_case")]
+pub enum Down {
+    Hello {
+        v: u32,
+        name: String,
+    },
+    PairAccepted {
+        name: String,
+    },
+    PairRejected {
+        reason: String,
+    },
+    Command {
+        id: u64,
+        action: Action,
+    },
+    /// 화면이 꺼지거나 덱이 숨으면 false: 지표 수집을 멈춘다 / false pauses metric collection.
+    Activity {
+        active: bool,
+    },
+    Ping {
+        t: u64,
+    },
+    Pong {
+        t: u64,
+    },
+    Bye {
+        reason: String,
+    },
+    #[serde(other)]
+    Unknown,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Action {
+    MediaKey {
+        key: MediaKey,
+    },
+    Volume {
+        step: VolumeStep,
+    },
+    /// 커넥터 설정의 허용 목록에 있는 이름만 실행 / Only names in the connector allow-list run.
+    Run {
+        name: String,
+    },
+    Sleep,
+    Lock,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaKey {
+    PlayPause,
+    Next,
+    Previous,
+    Stop,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VolumeStep {
+    Up,
+    Down,
+    Mute,
+}
+
+/// 값이 없으면 None → 화면에 "—" / None renders as "—".
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Metrics {
+    pub cpu: Option<f32>,
+    pub cpu_temp: Option<f32>,
+    pub gpu: Option<f32>,
+    pub gpu_temp: Option<f32>,
+    pub vram_used: Option<u64>,
+    pub vram_total: Option<u64>,
+    pub ram_used: Option<u64>,
+    pub ram_total: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Media {
+    pub playing: bool,
+    pub title: String,
+    pub artist: String,
+    /// 곡이 바뀔 때만 채움 / Only set when the track changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub art: Option<Art>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Art {
+    pub mime: String,
+    /// base64
+    pub data: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn command_round_trip() {
+        let m = Down::Command { id: 7, action: Action::MediaKey { key: MediaKey::PlayPause } };
+        let s = serde_json::to_string(&m).unwrap();
+        assert_eq!(s, r#"{"t":"command","id":7,"action":{"kind":"media_key","key":"play_pause"}}"#);
+        assert_eq!(serde_json::from_str::<Down>(&s).unwrap(), m);
+    }
+
+    #[test]
+    fn metrics_round_trip() {
+        let m = Up::Metrics(Metrics { cpu: Some(23.0), ram_used: Some(1), ..Default::default() });
+        let s = serde_json::to_string(&m).unwrap();
+        assert_eq!(serde_json::from_str::<Up>(&s).unwrap(), m);
+    }
+}
