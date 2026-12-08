@@ -49,6 +49,8 @@ Window {
     Timer { interval: 1000; repeat: true; running: true; triggeredOnStart: true; onTriggered: root.hubCall("/state") }
     property string page: ""
     property int homePage: 0
+    property bool powerSheet: false
+    property int shutdownMinutes: 0
     property int saverDelayMs: 60000
     property bool saver: false
     property int clockSlot: 0
@@ -136,6 +138,21 @@ Window {
         anchors.fill: parent; anchors.margins: 48
         anchors.bottomMargin: footer.visible ? 166 : 48
         contentHeight: content.height; clip: true
+        Item {
+        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom; topMargin: 55 }
+        visible: !root.page && !root.saver && !root.powerSheet
+        DragHandler {
+            id: pageSwipe
+            target: null
+            xAxis.enabled: true
+            yAxis.enabled: false
+            onActiveChanged: {
+                if (active) return
+                if (translation.x < -70) root.homePage = 1
+                else if (translation.x > 70) root.homePage = 0
+            }
+        }
+    }
         Column {
             id: content
             width: parent.width; spacing: 14
@@ -273,7 +290,7 @@ Window {
         }
         Row {
             id: pageDot
-            anchors.right: parent.right
+            anchors.right: powerKey.left
             y: 38; spacing: 0
             Repeater {
                 model: ["스트림덱", "스마트홈"]
@@ -287,6 +304,47 @@ Window {
                     TapHandler { onTapped: root.homePage = index }
                     Rectangle { anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.homePage === index ? "#3182f6" : "#b8c3d0" }
                 }
+            }
+        }
+        Rectangle {
+            id: powerKey
+            anchors.right: parent.right
+            y: 34; width: 56; height: 56; radius: 17; color: "#e8edf3"
+            Accessible.role: Accessible.Button
+            Accessible.name: "PC 전원"
+            Accessible.onPressAction: root.powerSheet = true
+            TapHandler { onTapped: root.powerSheet = true }
+            Canvas {
+                anchors.centerIn: parent; width: 30; height: 30
+                onPaint: {
+                    const c = getContext("2d")
+                    c.lineWidth = 2.3; c.lineCap = "round"; c.strokeStyle = "#42536a"
+                    c.beginPath(); c.arc(15,16,10,-0.9,4.05); c.stroke()
+                    c.beginPath(); c.moveTo(15,3); c.lineTo(15,14); c.stroke()
+                }
+            }
+        }
+    }
+    Rectangle {
+        anchors.fill: parent; z: 19; visible: root.powerSheet; color: "#65000000"
+        MouseArea { anchors.fill: parent }
+        Rectangle {
+            anchors.centerIn: parent; width: 640; height: powerControls.height + 64; radius: 32; color: "white"
+            Column {
+                id: powerControls
+                anchors.centerIn: parent; width: parent.width - 64; spacing: 14
+                Label { text: "PC를 종료하시겠습니까?"; font.pixelSize: 36; font.bold: true }
+                Label { text: "현재 PC 커넥터는 종료 명령을 지원하지 않아요."; width: parent.width; wrapMode: Text.WordWrap; font.pixelSize: 23 }
+                Repeater {
+                    model: [0, 15, 30, 60]
+                    delegate: RowButton {
+                        required property int modelData
+                        label: modelData ? modelData + "분 뒤 종료" : "지금 종료"
+                        detail: root.shutdownMinutes === modelData ? "선택됨" : ""
+                        onActivated: root.shutdownMinutes = modelData
+                    }
+                }
+                RowButton { label: "닫기"; onActivated: root.powerSheet = false }
             }
         }
     }
