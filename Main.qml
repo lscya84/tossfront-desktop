@@ -20,6 +20,41 @@ Window {
     FontLoader { id: face; source: "../toss-deck-pilot/pretendard_regular.ttf" }
     DaemonLink { id: connector }
     Shortcut { sequence: "Escape"; onActivated: root.page ? root.page = "" : Qt.quit() }
+    component StatusIcon: Canvas {
+        id: glyph
+        property string kind
+        property bool lit: false
+        property string description
+        width: 28; height: 28
+        Accessible.name: description
+        onLitChanged: requestPaint()
+        onPaint: {
+            const c = getContext("2d")
+            c.clearRect(0,0,width,height)
+            c.strokeStyle = lit ? "#3182f6" : "#8b95a1"
+            c.fillStyle = c.strokeStyle
+            c.lineWidth = 2
+            c.lineCap = "round"
+            c.lineJoin = "round"
+            c.beginPath()
+            if (kind === "pc") {
+                c.rect(3,5,22,15)
+                c.moveTo(14,20); c.lineTo(14,24)
+                c.moveTo(9,24); c.lineTo(19,24)
+            } else if (kind === "wifi") {
+                for (let r = 6; r <= 14; r += 4) {
+                    c.moveTo(14-r*0.7071,21-r*0.7071)
+                    c.arc(14,21,r,Math.PI*1.25,Math.PI*1.75)
+                }
+            } else {
+                c.moveTo(14,3); c.lineTo(14,25); c.lineTo(20,19)
+                c.lineTo(7,8)
+                c.moveTo(7,20); c.lineTo(20,9); c.lineTo(14,3)
+            }
+            c.stroke()
+            if (kind === "wifi") { c.beginPath(); c.arc(14,22,1.5,0,Math.PI*2); c.fill() }
+        }
+    }
     component Label: Text {
         font.family: face.name
         color: "#191f28"
@@ -40,12 +75,16 @@ Window {
         Column {
             id: content
             width: parent.width; spacing: 14
-            Row {
-                width: parent.width; height: 48; spacing: 16
-                Label { text: Qt.formatTime(root.clock, "hh:mm"); font.pixelSize: 26; font.bold: true }
-                Label { text: "PC " + (connector.host ? "연결" : "대기"); font.pixelSize: 20 }
-                Label { text: "Wi-Fi " + (connector.connected ? (connector.sys.links && connector.sys.links.wlan ? "연결" : "미연결") : "—"); font.pixelSize: 20 }
-                Label { text: "BT " + (connector.connected ? (connector.sys.net && connector.sys.net.bt_present ? "감지" : "미감지") : "—"); font.pixelSize: 20 }
+            Item {
+                width: parent.width; height: 48
+                Label { anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter; text: Qt.formatTime(root.clock, "hh:mm"); font.pixelSize: 26; font.bold: true }
+                Row {
+                    anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
+                    spacing: 20
+                    StatusIcon { kind: "pc"; lit: !!connector.host; description: lit ? "PC 연결됨" : "PC 연결 대기" }
+                    StatusIcon { kind: "wifi"; lit: !!(connector.connected && connector.sys.links && connector.sys.links.wlan); description: lit ? "Wi-Fi 연결됨" : "Wi-Fi 미연결" }
+                    StatusIcon { kind: "bt"; lit: !!(connector.connected && connector.sys.net && connector.sys.net.bt_present); description: lit ? "블루투스 어댑터 감지" : "블루투스 어댑터 미감지" }
+                }
             }
             Label { text: root.page || "내 토스프론트"; font.bold: true; font.pixelSize: 52; bottomPadding: 24 }
             RowButton { visible: root.page !== ""; label: "뒤로"; onActivated: root.page = root.page === "설정" ? "" : "설정" }
@@ -66,7 +105,6 @@ Window {
             Label { visible: root.page === "글자 크기"; text: "글자 크기 미리보기"; font.pixelSize: root.previewSize }
             RowButton { visible: root.page === "글자 크기"; label: "글자 작게"; onActivated: root.previewSize = Math.max(18, root.previewSize - 2) }
             RowButton { visible: root.page === "글자 크기"; label: "글자 크게"; onActivated: root.previewSize = Math.min(42, root.previewSize + 2) }
-            RowButton { visible: !root.page; label: "기존 화면으로"; onActivated: Qt.quit() }
         }
     }
 }
