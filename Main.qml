@@ -138,23 +138,6 @@ Window {
         anchors.fill: parent; anchors.margins: 48
         anchors.bottomMargin: footer.visible ? 166 : 48
         contentHeight: content.height; clip: true
-        Item {
-        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: parent.bottom; topMargin: 55 }
-        visible: !root.page && !root.saver && !root.powerSheet
-        DragHandler {
-            id: pageSwipe
-            target: null
-            xAxis.enabled: true
-            yAxis.enabled: false
-            property bool switched: false
-            onActiveChanged: if (active) switched = false
-            onActiveTranslationChanged: {
-                if (!active || switched || Math.abs(activeTranslation.x) < 70) return
-                switched = true
-                root.homePage = activeTranslation.x < 0 ? 1 : 0
-            }
-        }
-    }
         Column {
             id: content
             width: parent.width; spacing: 14
@@ -224,6 +207,18 @@ Window {
             Label { visible: root.page === "글자 크기"; text: "글자 크기 미리보기"; font.pixelSize: root.previewSize }
             RowButton { visible: root.page === "글자 크기"; label: "글자 작게"; onActivated: root.previewSize = Math.max(18, root.previewSize - 2) }
             RowButton { visible: root.page === "글자 크기"; label: "글자 크게"; onActivated: root.previewSize = Math.min(42, root.previewSize + 2) }
+        }
+    }
+    MouseArea {
+        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: footer.top; topMargin: 230 }
+        enabled: root.page === "" && !root.saver && !root.powerSheet
+        property real startX: 0
+        property real startY: 0
+        onPressed: (mouse) => { startX = mouse.x; startY = mouse.y }
+        onReleased: (mouse) => {
+            const dx = mouse.x - startX
+            if (Math.abs(dx) >= 70 && Math.abs(dx) > Math.abs(mouse.y - startY))
+                root.homePage = dx < 0 ? 1 : 0
         }
     }
     Item {
