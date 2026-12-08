@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 /// PC 커넥터 → 토스프론트 / Connector → hub.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "t", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum Up {
     Hello {
         v: u32,
@@ -38,7 +38,7 @@ pub enum Up {
 
 /// 토스프론트 → PC 커넥터 / Hub → connector.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(tag = "t", rename_all = "snake_case")]
+#[serde(tag = "type", rename_all = "snake_case")]
 pub enum Down {
     Hello {
         v: u32,
@@ -143,7 +143,7 @@ mod tests {
     fn command_round_trip() {
         let m = Down::Command { id: 7, action: Action::MediaKey { key: MediaKey::PlayPause } };
         let s = serde_json::to_string(&m).unwrap();
-        assert_eq!(s, r#"{"t":"command","id":7,"action":{"kind":"media_key","key":"play_pause"}}"#);
+        assert_eq!(s, r#"{"type":"command","id":7,"action":{"kind":"media_key","key":"play_pause"}}"#);
         assert_eq!(serde_json::from_str::<Down>(&s).unwrap(), m);
     }
 

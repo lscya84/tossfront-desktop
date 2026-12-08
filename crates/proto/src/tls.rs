@@ -71,6 +71,8 @@ pub fn pairing_code(hub_fp: &str, connector_fp: &str) -> String {
     format!("{n:06}")
 }
 
+// ring 공급자: Windows에서 cmake·NASM 없이 빌드된다 / ring builds on Windows without cmake/NASM.
+#[allow(deprecated)]
 fn provider() -> Arc<CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }

@@ -19,13 +19,11 @@ default-members = [
 version = "0.1.0"
 edition = "2021"
 license = "MIT"
-rust-version = "1.80"
 
 [workspace.dependencies]
 toss-proto = { path = "crates/proto" }
 toss-agent = { path = "windows-connector/agent" }
 anyhow = "1"
-thiserror = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "fs", "signal"] }
