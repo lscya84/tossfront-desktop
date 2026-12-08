@@ -110,6 +110,7 @@ Window {
     }
     Flickable {
         anchors.fill: parent; anchors.margins: 48
+        anchors.bottomMargin: footer.visible ? 166 : 48
         contentHeight: content.height; clip: true
         Column {
             id: content
@@ -176,4 +177,71 @@ Window {
             RowButton { visible: root.page === "글자 크기"; label: "글자 크게"; onActivated: root.previewSize = Math.min(42, root.previewSize + 2) }
         }
     }
+    Item {
+        id: footer
+        visible: root.page === ""
+        anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 48 }
+        height: 90
+        property real level: 0.62
+        property bool muted: false
+        Label {
+            anchors.left: rail.left
+            text: "마스터 볼륨"
+            font.pixelSize: 22
+            font.bold: true
+        }
+        Rectangle {
+            id: muteKey
+            y: 34; width: 56; height: 56; radius: 17
+            color: footer.muted ? "#d9e9ff" : "#e8edf3"
+            Accessible.role: Accessible.Button
+            Accessible.name: footer.muted ? "음소거 해제" : "음소거"
+            Accessible.onPressAction: footer.muted = !footer.muted
+            TapHandler { onTapped: footer.muted = !footer.muted }
+            Canvas {
+                anchors.centerIn: parent; width: 30; height: 30
+                property bool muted: footer.muted
+                onMutedChanged: requestPaint()
+                onPaint: {
+                    const c = getContext("2d")
+                    c.clearRect(0, 0, width, height)
+                    c.strokeStyle = "#2575e7"
+                    c.lineWidth = 2.3; c.lineCap = "round"; c.lineJoin = "round"
+                    c.beginPath()
+                    c.moveTo(3, 11); c.lineTo(8, 11); c.lineTo(15, 5)
+                    c.lineTo(15, 25); c.lineTo(8, 19); c.lineTo(3, 19); c.closePath()
+                    if (muted) {
+                        c.moveTo(20, 11); c.lineTo(27, 19)
+                        c.moveTo(27, 11); c.lineTo(20, 19)
+                    } else {
+                        c.moveTo(21, 8); c.quadraticCurveTo(29, 15, 21, 22)
+                    }
+                    c.stroke()
+                }
+            }
+        }
+        Item {
+            id: rail
+            anchors { left: muteKey.right; leftMargin: 20; right: pageDot.left; rightMargin: 36 }
+            y: 34; height: 56
+            Rectangle {
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width; height: 6; radius: 3; color: "#d3dae4"
+                Rectangle { width: parent.width * footer.level; height: parent.height; radius: 3; color: footer.muted ? "#a7b3c2" : "#3182f6" }
+            }
+            Rectangle { x: rail.width * footer.level - width / 2; anchors.verticalCenter: parent.verticalCenter; width: 22; height: 22; radius: 11; color: footer.muted ? "#a7b3c2" : "#3182f6" }
+            MouseArea {
+                anchors.fill: parent
+                onPressed: (mouse) => footer.level = Math.max(0, Math.min(1, mouse.x / width))
+                onPositionChanged: (mouse) => { if (pressed) footer.level = Math.max(0, Math.min(1, mouse.x / width)) }
+            }
+        }
+        Rectangle {
+            id: pageDot
+            anchors.right: parent.right; anchors.rightMargin: 4
+            y: 57; width: 10; height: 10; radius: 5; color: "#53647a"
+            Accessible.name: "1페이지 중 1페이지"
+        }
+    }
+
 }
