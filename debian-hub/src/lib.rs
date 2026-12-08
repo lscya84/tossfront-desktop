@@ -46,6 +46,11 @@ pub enum Event {
         fingerprint: String,
         media: Media,
     },
+    Volume {
+        fingerprint: String,
+        level: u8,
+        muted: bool,
+    },
     Result {
         fingerprint: String,
         id: u64,
@@ -61,6 +66,17 @@ pub enum Event {
         name: String,
     },
     PairFailed {
+        reason: String,
+    },
+    /// GitHub에 새 수신기 버전이 있음 / A newer hub release exists on GitHub.
+    UpdateAvailable {
+        current: String,
+        latest: String,
+    },
+    Updating {
+        version: String,
+    },
+    UpdateFailed {
         reason: String,
     },
 }

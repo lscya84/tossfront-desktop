@@ -40,6 +40,10 @@ pub enum Op {
         fingerprint: String,
     },
     Info,
+    /// 새 버전 확인 / Check GitHub for a newer hub.
+    UpdateCheck,
+    /// 새 버전 설치 후 재시작 / Install it and restart.
+    UpdateApply,
 }
 
 pub fn default_socket_path() -> PathBuf {
