@@ -1,0 +1,48 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/proto",
+    "windows-connector/agent",
+    "windows-connector/cli",
+    "windows-connector/tray",
+    "debian-hub",
+]
+# 트레이 앱은 Windows에서만 빌드한다 / The tray app is built on Windows only.
+default-members = [
+    "crates/proto",
+    "windows-connector/agent",
+    "windows-connector/cli",
+    "debian-hub",
+]
+
+[workspace.package]
+version = "0.2.0"
+edition = "2021"
+license = "MIT"
+
+[workspace.dependencies]
+toss-proto = { path = "crates/proto" }
+toss-agent = { path = "windows-connector/agent" }
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "time", "sync", "io-util", "fs", "signal"] }
+tokio-util = { version = "0.7", features = ["codec"] }
+futures-util = { version = "0.3", features = ["sink"] }
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "logging", "tls12"] }
+tokio-rustls = { version = "0.26", default-features = false, features = ["ring", "logging", "tls12"] }
+rcgen = "0.13"
+sha2 = "0.10"
+base64 = "0.22"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-appender = "0.2"
+dirs = "5"
+tempfile = "3"
+
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+strip = true
+panic = "abort"

@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>토스 커넥터</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main id="home" class="view">
+    <header>
+      <h1>토스 커넥터</h1>
+      <span id="state" class="state">대기 중</span>
+    </header>
+    <section class="card">
+      <div class="row"><span>기기</span><b id="hub">—</b></div>
+      <div class="row"><span>지연</span><b id="latency">—</b></div>
+      <div class="row"><span>암호화</span><b id="enc">—</b></div>
+    </section>
+    <section class="card">
+      <div class="row"><span>CPU</span><b id="cpu">—</b></div>
+      <div class="row"><span>GPU</span><b id="gpu">—</b></div>
+      <div class="row"><span>RAM</span><b id="ram">—</b></div>
+    </section>
+    <footer class="actions">
+      <button class="primary" data-go="pair">새 기기 연결</button>
+      <button data-go="settings">설정</button>
+    </footer>
+  </main>
+
+  <main id="pair" class="view" hidden>
+    <header>
+      <button class="back" data-go="home" aria-label="뒤로">‹</button>
+      <h1>새 기기 연결</h1>
+    </header>
+    <div id="pair-addr" class="step">
+      <label class="field">
+        <span>토스프론트 주소</span>
+        <input id="addr" placeholder="192.168.0.50" autocomplete="off" spellcheck="false">
+      </label>
+      <p class="hint">토스프론트에서 먼저 ‘PC 연결’을 눌러 주세요</p>
+      <button class="primary wide" id="pair-go">연결</button>
+    </div>
+    <div id="pair-code" class="step" hidden>
+      <p class="hint">토스프론트 화면의 숫자와 같나요?</p>
+      <div class="code" id="code">000 000</div>
+      <div class="actions">
+        <button id="pair-no">달라요</button>
+        <button class="primary" id="pair-yes">같아요</button>
+      </div>
+    </div>
+    <div id="pair-wait" class="step center" hidden>
+      <div class="spinner" aria-hidden="true"></div>
+      <p id="pair-msg">연결 중</p>
+    </div>
+    <div id="pair-end" class="step center" hidden>
+      <p id="pair-result"></p>
+      <button class="primary wide" id="pair-done">확인</button>
+    </div>
+  </main>
+
+  <main id="settings" class="view" hidden>
+    <header>
+      <button class="back" data-go="home" aria-label="뒤로">‹</button>
+      <h1>설정</h1>
+    </header>
+    <div class="scroll">
+      <section class="card">
+        <label class="row"><span>PC 이름</span><input id="name" class="inline" maxlength="32"></label>
+        <label class="row"><span>로그인 시 자동 시작</span><input type="checkbox" id="autostart" class="toggle"></label>
+        <div class="row"><span>지표 주기</span>
+          <div class="seg" id="interval">
+            <button data-ms="500">0.5초</button><button data-ms="1000">1초</button><button data-ms="2000">2초</button>
+          </div>
+        </div>
+      </section>
+      <p class="label">실행 허용 프로그램</p>
+      <section class="card" id="cmds"></section>
+      <section class="card add">
+        <input id="cmd-name" placeholder="이름" maxlength="24">
+        <input id="cmd-prog" placeholder="프로그램 경로" spellcheck="false">
+        <button id="cmd-add">추가</button>
+      </section>
+      <button class="danger wide" id="unpair">연결 정보 삭제</button>
+      <p class="version" id="version"></p>
+    </div>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

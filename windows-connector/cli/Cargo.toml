@@ -1,0 +1,17 @@
+[package]
+name = "toss-connector-cli"
+description = "토스 커넥터 개발·점검용 명령줄 도구 / Toss connector CLI for development and diagnostics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "toss-connector-cli"
+path = "src/main.rs"
+
+[dependencies]
+toss-agent.workspace = true
+anyhow.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tracing-subscriber.workspace = true

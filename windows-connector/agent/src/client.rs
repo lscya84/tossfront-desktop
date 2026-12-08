@@ -1,0 +1,317 @@
+//! 토스프론트 연결 유지와 페어링 / Hub connection loop and pairing.
+use std::time::{Duration, Instant};
+
+use anyhow::{anyhow, bail, Context, Result};
+use futures_util::StreamExt;
+use serde::Serialize;
+use tokio::net::TcpStream;
+use tokio::sync::{mpsc, oneshot, watch};
+use tokio::time::{interval, sleep, timeout, MissedTickBehavior};
+use tokio_rustls::client::TlsStream;
+use tokio_rustls::TlsConnector;
+use toss_proto::msg::{Down, Media, Up};
+use toss_proto::tls::{self, HubPin, Identity};
+use toss_proto::wire::{self, now_ms};
+use toss_proto::PROTOCOL_VERSION;
+
+use crate::config::{normalize_addr, Config, ConfigStore, HubEntry};
+use crate::metrics::Collector;
+use crate::status::{LinkState, Status};
+use crate::{actions, media};
+
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+const HELLO_TIMEOUT: Duration = Duration::from_secs(5);
+const PING_EVERY: Duration = Duration::from_secs(5);
+const IDLE_TIMEOUT: Duration = Duration::from_secs(20);
+const PAIR_TIMEOUT: Duration = Duration::from_secs(120);
+const MAX_BACKOFF: Duration = Duration::from_secs(30);
+pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+
+pub(crate) struct Ctx {
+    pub config: ConfigStore,
+    pub identity: Identity,
+}
+
+#[derive(Debug)]
+pub(crate) enum Control {
+    Reload,
+    SetPaused(bool),
+    Shutdown,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "stage", rename_all = "snake_case")]
+pub enum PairEvent {
+    Connecting,
+    /// 양쪽 화면의 코드가 같은지 확인 / Compare this code with the hub screen.
+    Code {
+        code: String,
+    },
+    /// 토스프론트에서 승인 대기 / Waiting for approval on the hub.
+    Waiting,
+    Done {
+        hub_name: String,
+    },
+    Failed {
+        message: String,
+    },
+}
+
+async fn connect(identity: &Identity, addr: &str, pin: HubPin) -> Result<(TlsStream<TcpStream>, String)> {
+    let tcp = timeout(CONNECT_TIMEOUT, TcpStream::connect(addr)).await.context("연결 시간 초과 / connect timed out")??;
+    tcp.set_nodelay(true)?;
+    let cfg = tls::client_config(identity, pin)?;
+    let stream = timeout(CONNECT_TIMEOUT, TlsConnector::from(cfg).connect(tls::server_name(), tcp))
+        .await
+        .context("암호화 연결 시간 초과 / TLS timed out")??;
+    let fp = tls::peer_fingerprint(stream.get_ref().1).ok_or_else(|| anyhow!("토스프론트 인증서 없음 / no hub certificate"))?;
+    Ok((stream, fp))
+}
+
+enum Flow {
+    Continue,
+    Exit,
+}
+
+fn apply(c: Option<Control>, paused: &mut bool) -> Flow {
+    match c {
+        None | Some(Control::Shutdown) => Flow::Exit,
+        Some(Control::SetPaused(p)) => {
+            *paused = p;
+            Flow::Continue
+        }
+        Some(Control::Reload) => Flow::Continue,
+    }
+}
+
+/// 연결 유지 루프. 끊기면 1초부터 두 배씩 최대 30초 간격으로 다시 시도한다.
+/// Keeps the link up; retries with exponential backoff capped at 30 s.
+pub(crate) async fn run(ctx: Ctx, mut ctl: mpsc::UnboundedReceiver<Control>, status: watch::Sender<Status>) {
+    let mut paused = false;
+    let mut backoff = Duration::from_secs(1);
+    loop {
+        let cfg = ctx.config.load();
+        let base = |state: LinkState, hub: Option<&HubEntry>| Status {
+            state,
+            hub_name: hub.map(|h| h.name.clone()),
+            hub_addr: hub.map(|h| h.addr.clone()),
+            ..Status::default()
+        };
+        if paused {
+            status.send_replace(base(LinkState::Paused, cfg.hub.as_ref()));
+            if let Flow::Exit = apply(ctl.recv().await, &mut paused) {
+                return;
+            }
+            continue;
+        }
+        let Some(hub) = cfg.hub.clone() else {
+            status.send_replace(base(LinkState::Unpaired, None));
+            if let Flow::Exit = apply(ctl.recv().await, &mut paused) {
+                return;
+            }
+            continue;
+        };
+
+        status.send_modify(|s| {
+            let err = s.last_error.take();
+            *s = base(LinkState::Connecting, Some(&hub));
+            s.last_error = err;
+        });
+        let mut connected = false;
+        let result = tokio::select! {
+            r = session(&ctx, &cfg, &hub, &status, &mut connected) => Some(r),
+            c = ctl.recv() => {
+                if let Flow::Exit = apply(c, &mut paused) { return; }
+                None
+            }
+        };
+        let Some(result) = result else {
+            backoff = Duration::from_secs(1);
+            continue;
+        };
+        if connected {
+            backoff = Duration::from_secs(1);
+        }
+        let error = result.err().map(|e| format!("{e:#}"));
+        if let Some(e) = &error {
+            tracing::warn!("연결 끊김 / link down: {e}");
+        }
+        status.send_modify(|s| {
+            s.state = LinkState::Disconnected;
+            s.encrypted = false;
+            s.active = false;
+            s.latency_ms = None;
+            s.last_error = error.clone();
+        });
+
+        tokio::select! {
+            _ = sleep(backoff) => {}
+            c = ctl.recv() => {
+                if let Flow::Exit = apply(c, &mut paused) { return; }
+                backoff = Duration::from_secs(1);
+                continue;
+            }
+        }
+        backoff = (backoff * 2).min(MAX_BACKOFF);
+    }
+}
+
+async fn session(ctx: &Ctx, cfg: &Config, hub: &HubEntry, status: &watch::Sender<Status>, connected: &mut bool) -> Result<()> {
+    let (stream, _) = connect(&ctx.identity, &hub.addr, HubPin::Exact(hub.fingerprint.clone())).await?;
+    let (mut tx, mut rx) = wire::lines(stream).split();
+    wire::send(&mut tx, &Up::Hello { v: PROTOCOL_VERSION, name: cfg.device_name.clone(), version: VERSION.into() }).await?;
+    let hub_name = match timeout(HELLO_TIMEOUT, wire::recv::<_, Down>(&mut rx)).await.context("토스프론트 응답 없음 / no hello")?? {
+        Some(Down::Hello { name, .. }) => name,
+        Some(Down::Bye { reason }) => bail!("토스프론트가 거부함 / rejected: {reason}"),
+        Some(other) => bail!("예상 못한 응답 / unexpected: {other:?}"),
+        None => bail!("연결이 닫힘 / connection closed"),
+    };
+    *connected = true;
+    tracing::info!("연결됨 / connected to {hub_name} ({})", hub.addr);
+    status.send_modify(|s| {
+        s.state = LinkState::Connected;
+        s.hub_name = Some(hub_name.clone());
+        s.hub_addr = Some(hub.addr.clone());
+        s.encrypted = true;
+        s.active = true;
+        s.last_error = None;
+    });
+
+    // NVML 초기화는 비싸므로 화면이 켜져 있을 때만 유지 / Keep NVML only while the hub is active.
+    let mut collector: Option<Collector> = None;
+    let mut metrics_iv = interval(Duration::from_millis(cfg.metrics_ms));
+    metrics_iv.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    let mut media_iv = interval(Duration::from_secs(1));
+    media_iv.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    let mut ping_iv = interval(PING_EVERY);
+    // 슬라이더가 PC 볼륨을 따라가도록 자주 확인 / Poll often so the deck slider follows the PC.
+    let mut volume_iv = interval(Duration::from_millis(300));
+    volume_iv.set_missed_tick_behavior(MissedTickBehavior::Skip);
+    let mut last_volume: Option<crate::volume::Volume> = None;
+    let (res_tx, mut res_rx) = mpsc::unbounded_channel::<Up>();
+    let mut active = true;
+    let mut last_key = String::new();
+    let mut last_media: Option<Media> = None;
+    let mut last_seen = Instant::now();
+
+    loop {
+        tokio::select! {
+            msg = wire::recv::<_, Down>(&mut rx) => {
+                last_seen = Instant::now();
+                match msg? {
+                    None => return Ok(()),
+                    Some(Down::Command { id, action }) => {
+                        let allowed = cfg.commands.clone();
+                        let tx2 = res_tx.clone();
+                        tokio::task::spawn_blocking(move || {
+                            let r = actions::execute(&action, &allowed);
+                            if let Err(e) = &r {
+                                tracing::warn!("명령 실패 / command failed: {e:#}");
+                            }
+                            let _ = tx2.send(Up::Result { id, ok: r.is_ok(), error: r.err().map(|e| e.to_string()) });
+                        });
+                    }
+                    Some(Down::Activity { active: a }) => {
+                        active = a;
+                        if a {
+                            last_key.clear();
+                            last_media = None;
+                            last_volume = None;
+                        } else {
+                            collector = None;
+                        }
+                        status.send_modify(|s| s.active = a);
+                    }
+                    Some(Down::Ping { t }) => wire::send(&mut tx, &Up::Pong { t }).await?,
+                    Some(Down::Pong { t }) => {
+                        let ms = now_ms().saturating_sub(t).min(u32::MAX as u64) as u32;
+                        status.send_modify(|s| s.latency_ms = Some(ms));
+                    }
+                    Some(Down::Bye { reason }) => bail!("토스프론트가 연결을 끊음 / hub closed: {reason}"),
+                    Some(_) => {}
+                }
+            }
+            _ = metrics_iv.tick(), if active => {
+                let c = collector.get_or_insert_with(|| Collector::new(cfg.temp_ms));
+                let m = c.sample();
+                wire::send(&mut tx, &Up::Metrics(m.clone())).await?;
+                status.send_modify(|s| s.metrics = Some(m));
+            }
+            _ = media_iv.tick(), if active => {
+                let key = last_key.clone();
+                match tokio::task::spawn_blocking(move || media::poll(&key)).await {
+                    Ok(Some(p)) => {
+                        let plain = Media { art: None, ..p.media.clone() };
+                        if p.key != last_key || last_media.as_ref() != Some(&plain) {
+                            wire::send(&mut tx, &Up::Media(p.media)).await?;
+                            last_key = p.key;
+                            last_media = Some(plain);
+                        }
+                    }
+                    Ok(None) if last_media.is_some() => {
+                        wire::send(&mut tx, &Up::Media(Media::default())).await?;
+                        last_media = None;
+                        last_key.clear();
+                    }
+                    _ => {}
+                }
+            }
+            _ = volume_iv.tick(), if active => {
+                if let Ok(Ok(v)) = tokio::task::spawn_blocking(crate::volume::get).await {
+                    if last_volume != Some(v) {
+                        wire::send(&mut tx, &Up::Volume { level: v.level, muted: v.muted }).await?;
+                        last_volume = Some(v);
+                    }
+                }
+            }
+            _ = ping_iv.tick() => {
+                if last_seen.elapsed() > IDLE_TIMEOUT {
+                    bail!("토스프론트 응답 없음 / hub timed out");
+                }
+                wire::send(&mut tx, &Up::Ping { t: now_ms() }).await?;
+            }
+            Some(up) = res_rx.recv() => wire::send(&mut tx, &up).await?,
+        }
+    }
+}
+
+/// 페어링: 양쪽 화면의 6자리 코드를 사람이 비교하고 둘 다 승인해야 저장된다.
+/// Pairing: a person compares the 6-digit code on both screens and both sides must approve.
+pub(crate) async fn pair(
+    identity: Identity,
+    config: ConfigStore,
+    addr: String,
+    events: &mpsc::UnboundedSender<PairEvent>,
+    confirm: oneshot::Receiver<bool>,
+) -> Result<String> {
+    let addr = normalize_addr(&addr);
+    let _ = events.send(PairEvent::Connecting);
+    let (stream, hub_fp) = connect(&identity, &addr, HubPin::Pairing).await?;
+    let code = tls::pairing_code(&hub_fp, &identity.fingerprint());
+    let (mut tx, mut rx) = wire::lines(stream).split();
+    wire::send(&mut tx, &Up::PairRequest { v: PROTOCOL_VERSION, name: config.load().device_name }).await?;
+    let _ = events.send(PairEvent::Code { code });
+
+    let accept = tokio::select! {
+        r = confirm => r.unwrap_or(false),
+        m = wire::recv::<_, Down>(&mut rx) => match m? {
+            Some(Down::PairRejected { reason }) => bail!("토스프론트에서 거절 / rejected on hub: {reason}"),
+            None => bail!("연결이 닫힘 / connection closed"),
+            Some(other) => bail!("예상 못한 응답 / unexpected: {other:?}"),
+        },
+        _ = sleep(PAIR_TIMEOUT) => false,
+    };
+    wire::send(&mut tx, &Up::PairConfirm { accept }).await?;
+    if !accept {
+        bail!("취소함 / cancelled");
+    }
+    let _ = events.send(PairEvent::Waiting);
+    match timeout(PAIR_TIMEOUT, wire::recv::<_, Down>(&mut rx)).await.context("시간 초과 / timed out")?? {
+        Some(Down::PairAccepted { name }) => {
+            config.update(|c| c.hub = Some(HubEntry { name: name.clone(), addr: addr.clone(), fingerprint: hub_fp.clone() }))?;
+            Ok(name)
+        }
+        Some(Down::PairRejected { reason }) => bail!("토스프론트에서 거절 / rejected on hub: {reason}"),
+        _ => bail!("페어링 실패 / pairing failed"),
+    }
+}

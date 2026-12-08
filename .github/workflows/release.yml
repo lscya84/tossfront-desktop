@@ -1,0 +1,100 @@
+name: release
+
+# main에 올라간 버전(Cargo.toml)의 릴리스가 없으면 만든다. 수신기는 이 릴리스로 스스로 업데이트한다.
+# Creates a release for the version in Cargo.toml when it does not exist yet; the hub self-updates from it.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      exists: ${{ steps.v.outputs.exists }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(grep -m1 '^version = ' Cargo.toml | cut -d'"' -f2)
+          T=$(grep -m1 '"version"' windows-connector/tray/tauri.conf.json | cut -d'"' -f4)
+          if [ "$V" != "$T" ]; then echo "Cargo.toml $V 과 tauri.conf.json $T 버전이 다름 / version mismatch"; exit 1; fi
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if gh release view "v$V" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "exists=true" >> "$GITHUB_OUTPUT"; else echo "exists=false" >> "$GITHUB_OUTPUT"; fi
+
+  hub:
+    needs: version
+    if: needs.version.outputs.exists == 'false'
+    runs-on: ubuntu-latest
+    env:
+      CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
+      CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-unknown-linux-gnu
+      - uses: Swatinem/rust-cache@v2
+      - run: sudo apt-get update && sudo apt-get install -y gcc-aarch64-linux-gnu
+      - run: |
+          cargo build --release -p tossfront-hub --target aarch64-unknown-linux-gnu
+          cargo build --release -p tossfront-hub
+          mkdir dist
+          cp target/aarch64-unknown-linux-gnu/release/tossfront-hub dist/tossfront-hub-aarch64
+          cp target/release/tossfront-hub dist/tossfront-hub-x86_64
+          cp debian-hub/tossfront-hub.service dist/
+          cd dist && for f in tossfront-hub-aarch64 tossfront-hub-x86_64; do sha256sum "$f" > "$f.sha256"; done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hub
+          path: dist/*
+
+  windows:
+    needs: version
+    if: needs.version.outputs.exists == 'false'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - working-directory: windows-connector/tray
+        run: npx --yes @tauri-apps/cli@2 build
+      - run: cargo build --release -p toss-connector-cli
+      - shell: bash
+        run: |
+          mkdir dist
+          cp target/release/bundle/msi/*.msi dist/
+          cp target/release/toss-connector.exe dist/toss-connector-portable.exe
+          cp target/release/toss-connector-cli.exe dist/
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: dist/*
+
+  publish:
+    needs: [version, hub, windows]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          gh release create "v$V" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+            --title "v$V" --notes "토스 커넥터·수신기 v$V / Toss connector and hub v$V"
