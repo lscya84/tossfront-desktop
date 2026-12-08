@@ -29,6 +29,39 @@ Window {
     readonly property bool volumeAvailable: pcConnected && !!hub.volume
     readonly property int pcVolume: volumeAvailable ? hub.volume.level : 0
     readonly property bool pcMuted: volumeAvailable && hub.volume.muted
+    property int pendingVolume: -1
+    property int volumeCommandSeq: 0
+    property int stateRequestSeq: 0
+    property int stateAppliedSeq: 0
+    function submitVolume(level) {
+        pendingVolume = level
+        volumeConfirm.restart()
+        hubCall("/volume", {level: level})
+    }
+    function finishVolume() {
+        volumeConfirm.stop()
+        pendingVolume = -1
+    }
+    function rejectVolume() {
+        finishVolume()
+        volumeNotice = "PC 볼륨을 변경하지 못했어요"
+        volumeNoticeTimer.restart()
+    }
+    function applyHubState(next, ready) {
+        const oldLevel = pcVolume
+        const oldMuted = pcMuted
+        const wasAvailable = volumeAvailable
+        hubReady = ready
+        hub = next
+        if (!volumeAvailable || (pendingVolume >= 0 && pcVolume === pendingVolume))
+            finishVolume()
+        if (wasAvailable && volumeAvailable && (oldLevel !== pcVolume || oldMuted !== pcMuted)) {
+            volumeNotice = pcMuted ? "음소거" : pcVolume + "%"
+            volumeNoticeTimer.restart()
+        }
+        if (hub.event === "pair_done" || hub.event === "pair_failed") pairUntil = 0
+    }
+    Timer { id: volumeConfirm; interval: 4000; onTriggered: root.rejectVolume() }
     property string volumeNotice: ""
     Timer { id: volumeNoticeTimer; interval: 3000; onTriggered: root.volumeNotice = "" }
     property bool hubReady: false
@@ -36,6 +69,9 @@ Window {
     property bool pairing: Date.now() < pairUntil && clock.getTime() < pairUntil
     function hubCall(path, body) {
         if (path === "/deck" || path === "/deck-run") deckBusy = true
+        const levelCommand = path === "/volume" && body && typeof body.level === "number"
+        const commandSeq = levelCommand ? ++volumeCommandSeq : 0
+        const stateSeq = path === "/state" ? ++stateRequestSeq : 0
         const req = new XMLHttpRequest()
         req.onreadystatechange = function() {
             if (req.readyState !== XMLHttpRequest.DONE) return
@@ -48,19 +84,17 @@ Window {
                     showDeckMessage(path === "/deck" ? "버튼을 저장하지 못했어요" : "PC 연결 또는 허용 명령을 확인해 주세요")
                 }
             } else if (path === "/state") {
-                const oldLevel = root.pcVolume
-                const oldMuted = root.pcMuted
-                const wasAvailable = root.volumeAvailable
-                root.hubReady = req.status === 200
-                root.hub = root.hubReady ? JSON.parse(req.responseText) : ({connected: [], items: []})
-                if (wasAvailable && root.volumeAvailable && (oldLevel !== root.pcVolume || oldMuted !== root.pcMuted)) {
-                    root.volumeNotice = root.pcMuted ? "음소거" : root.pcVolume + "%"
+                if (stateSeq < stateAppliedSeq) return
+                stateAppliedSeq = stateSeq
+                const ok = req.status === 200
+                applyHubState(ok ? JSON.parse(req.responseText) : ({connected: [], items: []}), ok)
+            } else if (path === "/volume" && req.status !== 200) {
+                if (levelCommand) {
+                    if (commandSeq === volumeCommandSeq && pendingVolume >= 0) rejectVolume()
+                } else {
+                    volumeNotice = "PC 볼륨을 변경하지 못했어요"
                     volumeNoticeTimer.restart()
                 }
-                if (root.hub.event === "pair_done" || root.hub.event === "pair_failed") root.pairUntil = 0
-            } else if (path === "/volume" && req.status !== 200) {
-                root.volumeNotice = "PC 볼륨을 변경하지 못했어요"
-                volumeNoticeTimer.restart()
             } else if (path === "/open" && req.status === 200) {
                 const reply = JSON.parse(req.responseText)
                 if (reply.seconds) root.pairUntil = Date.now() + reply.seconds * 1000
@@ -72,6 +106,7 @@ Window {
     }
     Timer { interval: 1000; repeat: true; running: true; triggeredOnStart: true; onTriggered: root.hubCall("/state") }
     property string page: ""
+    readonly property real deckGap: 24
     property int homePage: 0
     property int editSlot: -1
     property int moveSlot: -1
@@ -125,10 +160,11 @@ Window {
         interval: 3000
         running: true
         onTriggered: if (!root.pcConnected) {
-            root.editSlot = -1
-            root.moveSlot = -1
-            root.navigate("")
             root.homePage = 1
+            if (root.page === "") {
+                root.editSlot = -1
+                root.moveSlot = -1
+            }
         }
     }
     Timer { interval: 30000; repeat: true; running: root.saver; onTriggered: root.clockSlot = (root.clockSlot + 5) % 9 }
@@ -145,12 +181,19 @@ Window {
         id: glyph
         property string kind
         property bool lit: false
+        property bool interactive: true
         property string description
         width: 52; height: 52
         signal activated()
         Accessible.role: Accessible.Button
-        Accessible.onPressAction: activated()
-        TapHandler { onTapped: glyph.activated() }
+        Accessible.ignored: !interactive
+        Accessible.onPressAction: if (interactive) activated()
+        MouseArea {
+            anchors.fill: parent
+            enabled: glyph.interactive
+            preventStealing: true
+            onClicked: glyph.activated()
+        }
         Accessible.name: description
         onLitChanged: requestPaint()
         onPaint: {
@@ -201,7 +244,7 @@ Window {
         color: finger.pressed ? "#e9edf2" : "white"
         Label { x: 26; anchors.verticalCenter: parent.verticalCenter; text: parent.label; font.pixelSize: 27 }
         Label { anchors.right: parent.right; anchors.rightMargin: 26; anchors.verticalCenter: parent.verticalCenter; text: parent.detail + "  ›"; color: "#596579"; font.pixelSize: 22 }
-        TapHandler { id: finger; onTapped: parent.activated() }
+        MouseArea { id: finger; anchors.fill: parent; onClicked: parent.activated() }
     }
     Flickable {
         anchors.fill: parent; anchors.margins: 48
@@ -209,7 +252,7 @@ Window {
         contentHeight: content.height; clip: true
         Column {
             id: content
-            width: parent.width; spacing: 14
+            width: parent.width; spacing: root.page === "" ? root.deckGap : 14
             Item {
                 id: header
                 width: parent.width; height: 90
@@ -264,29 +307,42 @@ Window {
                         }
                     }
                 }
-                Column {
+                Item {
+                    visible: root.page === "설정"
+                    anchors { left: parent.left; right: systemStatus.left; rightMargin: 16; verticalCenter: parent.verticalCenter }
+                    height: 80
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 64; height: 64; radius: 22; color: "#e9f1ff"
+                        StatusIcon {
+                            anchors.centerIn: parent
+                            kind: "settings"; lit: true; interactive: false
+                            scale: 1.32
+                        }
+                    }
+                    Label {
+                        x: 80; anchors.verticalCenter: parent.verticalCenter
+                        text: "설정"; font.bold: true; font.pixelSize: 42
+                    }
+                }
+                Row {
                     id: systemStatus
                     anchors { right: parent.right; verticalCenter: parent.verticalCenter }
-                    spacing: 0
+                    spacing: 12
                     Label {
-                        anchors.right: parent.right; anchors.rightMargin: 5
+                        anchors.verticalCenter: parent.verticalCenter
                         text: Qt.formatTime(root.clock, "h:mm AP")
-                        font.bold: true; font.pixelSize: 27
+                        font.bold: true; font.pixelSize: 34
                     }
-                    Row {
-                        spacing: 8
-                        StatusIcon { kind: "pc"; lit: root.hub.connected.length > 0; description: lit ? "PC 연결됨" : "PC 연결 대기"; onActivated: root.navigate("PC 연결") }
-                        StatusIcon { kind: "wifi"; lit: !!root.hub.wifi; description: lit ? "Wi-Fi 연결됨" : "Wi-Fi 미연결"; onActivated: root.navigate("네트워크") }
-                        StatusIcon { kind: "bt"; lit: !!root.hub.bluetooth; description: lit ? "블루투스 어댑터 감지" : "블루투스 어댑터 미감지"; onActivated: root.navigate("블루투스") }
-                        StatusIcon {
-                            kind: "settings"; lit: root.page === "설정"
-                            description: root.updateBadge ? "설정 · 수신기 업데이트 있음" : "설정"
-                            onActivated: root.navigate("설정")
-                            Rectangle {
-                                anchors { top: parent.top; right: parent.right; topMargin: 7; rightMargin: 5 }
-                                width: 12; height: 12; radius: 6; color: "#f04452"
-                                visible: root.updateBadge
-                            }
+                    StatusIcon {
+                        anchors.verticalCenter: parent.verticalCenter
+                        kind: "settings"; lit: root.page === "설정"
+                        description: root.updateBadge ? "설정 · 수신기 업데이트 있음" : "설정"
+                        onActivated: root.navigate("설정")
+                        Rectangle {
+                            anchors { top: parent.top; right: parent.right; topMargin: 7; rightMargin: 5 }
+                            width: 12; height: 12; radius: 6; color: "#f04452"
+                            visible: root.updateBadge
                         }
                     }
                 }
@@ -345,7 +401,9 @@ Window {
                 id: deckGridSection
                 visible: root.page === "" && root.homePage === 0
                 width: parent.width
-                height: 312 + (moveSlot >= 0 || deckNotice !== "" ? 38 : 0)
+                readonly property real tileGap: root.deckGap
+                readonly property real tileSide: (width - 4 * tileGap) / 5
+                height: 3 * tileSide + 2 * tileGap + (deckHint.visible ? 38 : 0)
                 Label {
                     id: deckHint
                     visible: root.moveSlot >= 0 || root.deckNotice !== ""
@@ -354,13 +412,13 @@ Window {
                 }
                 Grid {
                     y: deckHint.visible ? 38 : 0
-                    width: parent.width; columns: 5; spacing: 12
+                    width: parent.width; columns: 5; spacing: deckGridSection.tileGap
                     Repeater {
                         model: 15
                         delegate: Rectangle {
                             required property int index
                             readonly property var slot: root.deckItems[index] || null
-                            width: (deckGridSection.width - 48) / 5; height: 94; radius: 21
+                            width: deckGridSection.tileSide; height: width; radius: 21
                             color: root.moveSlot === index ? "#e1edff" : "white"
                             border.width: root.moveSlot >= 0 ? 1 : 0; border.color: "#b8d3fa"
                             Accessible.role: Accessible.Button
@@ -381,7 +439,7 @@ Window {
                     }
                 }
             }
-            Label { visible: root.page !== ""; text: root.page; font.bold: true; font.pixelSize: 52; bottomPadding: 24 }
+            Label { visible: root.page !== "" && root.page !== "설정"; text: root.page; font.bold: true; font.pixelSize: 52; bottomPadding: 24 }
 
             RowButton { visible: root.page !== ""; label: "뒤로"; onActivated: root.navigate(root.page === "설정" ? "" : "설정") }
             Label {
@@ -427,7 +485,7 @@ Window {
                 }
             }
             Repeater {
-                model: root.page === "설정" ? [{n:"네트워크", d:"Wi-Fi · 이더넷"}, {n:"블루투스",d:"기기 연결"},{n:"디스플레이",d:"밝기 · 회전"},{n:"글꼴",d:"프리텐다드"},{n:"글자 크기",d:"미리보기"},{n:"사운드",d:"출력 · 입력"}] : []
+                model: root.page === "설정" ? [{n:"PC 연결", d:root.pcConnected ? "연결됨" : "연결 대기"}, {n:"네트워크", d:"Wi-Fi · 이더넷"}, {n:"블루투스",d:"기기 연결"},{n:"디스플레이",d:"밝기 · 회전"},{n:"글꼴",d:"프리텐다드"},{n:"글자 크기",d:"미리보기"},{n:"사운드",d:"출력 · 입력"}] : []
                 delegate: RowButton {
                     required property var modelData
                     label: modelData.n; detail: modelData.d
@@ -445,7 +503,7 @@ Window {
         }
     }
     MouseArea {
-        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: footer.top; topMargin: root.homePage === 0 ? 690 : 150 }
+        anchors { left: parent.left; right: parent.right; top: parent.top; bottom: footer.top; topMargin: root.homePage === 0 ? 790 : 150 }
         enabled: root.page === "" && !root.saver && !root.powerSheet
         property real startX: 0
         property real startY: 0
@@ -507,7 +565,7 @@ Window {
             id: rail
             anchors { left: muteKey.right; leftMargin: 20; right: pageDot.left; rightMargin: 36 }
             y: 34; height: 56
-            readonly property int shown: sliderInput.pressed ? sliderInput.level : root.pcVolume
+            readonly property int shown: sliderInput.pressed ? sliderInput.level : (root.pendingVolume >= 0 ? root.pendingVolume : root.pcVolume)
             enabled: root.volumeAvailable
             Accessible.role: Accessible.Slider
             Accessible.name: "PC 볼륨"
@@ -538,7 +596,7 @@ Window {
                 function levelAt(x) { return Math.round(100 * Math.max(0, Math.min(1, x / Math.max(1, width)))) }
                 onPressed: mouse => level = levelAt(mouse.x)
                 onPositionChanged: mouse => { if (pressed) level = levelAt(mouse.x) }
-                onReleased: mouse => root.hubCall("/volume", {level: levelAt(mouse.x)})
+                onReleased: mouse => root.submitVolume(levelAt(mouse.x))
             }
         }
         Row {
