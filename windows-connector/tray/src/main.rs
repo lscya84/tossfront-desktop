@@ -141,7 +141,7 @@ fn set_commands(state: State<'_, AppState>, commands: Vec<CommandEntry>) -> Resu
         if name.is_empty() || program.is_empty() || clean.iter().any(|x| x.name == name) {
             continue;
         }
-        clean.push(CommandEntry { name, program, args: c.args });
+        clean.push(CommandEntry { name, label: c.label, program, args: c.args });
     }
     state.agent.config().update(|c| c.commands = clean).map_err(|e| e.to_string())?;
     state.agent.reload();

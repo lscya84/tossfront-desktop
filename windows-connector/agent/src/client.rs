@@ -4,11 +4,14 @@ use std::time::{Duration, Instant};
 use anyhow::{anyhow, bail, Context, Result};
 use futures_util::StreamExt;
 use serde::Serialize;
+use std::collections::HashMap;
 use tokio::net::TcpStream;
+
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio::time::{interval, sleep, timeout, MissedTickBehavior};
 use tokio_rustls::client::TlsStream;
 use tokio_rustls::TlsConnector;
+use toss_proto::deck::{HubReply, HubRequest};
 use toss_proto::msg::{Down, Media, Up};
 use toss_proto::tls::{self, HubPin, Identity};
 use toss_proto::wire::{self, now_ms};
@@ -86,7 +89,15 @@ fn apply(c: Option<Control>, paused: &mut bool) -> Flow {
 
 /// 연결 유지 루프. 끊기면 1초부터 두 배씩 최대 30초 간격으로 다시 시도한다.
 /// Keeps the link up; retries with exponential backoff capped at 30 s.
-pub(crate) async fn run(ctx: Ctx, mut ctl: mpsc::UnboundedReceiver<Control>, status: watch::Sender<Status>) {
+/// 편집기 요청과 응답 통로 / Editor request with its reply channel.
+pub(crate) type ReqItem = (HubRequest, oneshot::Sender<HubReply>);
+
+pub(crate) async fn run(
+    ctx: Ctx,
+    mut ctl: mpsc::UnboundedReceiver<Control>,
+    mut reqs: mpsc::UnboundedReceiver<ReqItem>,
+    status: watch::Sender<Status>,
+) {
     let mut paused = false;
     let mut backoff = Duration::from_secs(1);
     loop {
@@ -119,7 +130,7 @@ pub(crate) async fn run(ctx: Ctx, mut ctl: mpsc::UnboundedReceiver<Control>, sta
         });
         let mut connected = false;
         let result = tokio::select! {
-            r = session(&ctx, &cfg, &hub, &status, &mut connected) => Some(r),
+            r = session(&ctx, &cfg, &hub, &status, &mut connected, &mut reqs) => Some(r),
             c = ctl.recv() => {
                 if let Flow::Exit = apply(c, &mut paused) { return; }
                 None
@@ -156,7 +167,14 @@ pub(crate) async fn run(ctx: Ctx, mut ctl: mpsc::UnboundedReceiver<Control>, sta
     }
 }
 
-async fn session(ctx: &Ctx, cfg: &Config, hub: &HubEntry, status: &watch::Sender<Status>, connected: &mut bool) -> Result<()> {
+async fn session(
+    ctx: &Ctx,
+    cfg: &Config,
+    hub: &HubEntry,
+    status: &watch::Sender<Status>,
+    connected: &mut bool,
+    reqs: &mut mpsc::UnboundedReceiver<ReqItem>,
+) -> Result<()> {
     let (stream, _) = connect(&ctx.identity, &hub.addr, HubPin::Exact(hub.fingerprint.clone())).await?;
     let (mut tx, mut rx) = wire::lines(stream).split();
     wire::send(&mut tx, &Up::Hello { v: PROTOCOL_VERSION, name: cfg.device_name.clone(), version: VERSION.into() }).await?;
@@ -193,6 +211,8 @@ async fn session(ctx: &Ctx, cfg: &Config, hub: &HubEntry, status: &watch::Sender
     let mut last_key = String::new();
     let mut last_media: Option<Media> = None;
     let mut last_seen = Instant::now();
+    let mut pending: HashMap<u64, oneshot::Sender<HubReply>> = HashMap::new();
+    let mut next_req: u64 = 1;
 
     loop {
         tokio::select! {
@@ -226,6 +246,11 @@ async fn session(ctx: &Ctx, cfg: &Config, hub: &HubEntry, status: &watch::Sender
                     Some(Down::Pong { t }) => {
                         let ms = now_ms().saturating_sub(t).min(u32::MAX as u64) as u32;
                         status.send_modify(|s| s.latency_ms = Some(ms));
+                    }
+                    Some(Down::Reply { id, reply }) => {
+                        if let Some(tx) = pending.remove(&id) {
+                            let _ = tx.send(reply);
+                        }
                     }
                     Some(Down::Bye { reason }) => bail!("토스프론트가 연결을 끊음 / hub closed: {reason}"),
                     Some(_) => {}
@@ -271,6 +296,12 @@ async fn session(ctx: &Ctx, cfg: &Config, hub: &HubEntry, status: &watch::Sender
                 wire::send(&mut tx, &Up::Ping { t: now_ms() }).await?;
             }
             Some(up) = res_rx.recv() => wire::send(&mut tx, &up).await?,
+            Some((req, reply)) = reqs.recv() => {
+                let id = next_req;
+                next_req += 1;
+                pending.insert(id, reply);
+                wire::send(&mut tx, &Up::Request { id, req }).await?;
+            }
         }
     }
 }

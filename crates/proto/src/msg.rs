@@ -1,6 +1,8 @@
 //! 주고받는 메시지 / Messages on the wire.
 use serde::{Deserialize, Serialize};
 
+use crate::deck::{HubReply, HubRequest};
+
 /// PC 커넥터 → 토스프론트 / Connector → hub.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -19,6 +21,11 @@ pub enum Up {
     },
     Metrics(Metrics),
     Media(Media),
+    /// 덱 편집기 요청 / Deck editor request.
+    Request {
+        id: u64,
+        req: HubRequest,
+    },
     /// 현재 볼륨(0~100)과 음소거. 바뀔 때마다 보낸다 / Current volume and mute, sent on change.
     Volume {
         level: u8,
@@ -68,6 +75,10 @@ pub enum Down {
     },
     Pong {
         t: u64,
+    },
+    Reply {
+        id: u64,
+        reply: HubReply,
     },
     Bye {
         reason: String,
