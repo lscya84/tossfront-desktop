@@ -550,6 +550,13 @@ fn handle_request(shared: &Shared, req: HubRequest) -> HubReply {
     let err = |e: anyhow::Error| HubReply::Error { message: format!("{e:#}") };
     match req {
         HubRequest::GetDeck => HubReply::Deck { layout: shared.deck.lock().unwrap().clone(), images: shared.store.images() },
+        HubRequest::GetImage { sha } => match shared.store.read_image(&sha) {
+            Some(bytes) => {
+                use base64::Engine;
+                HubReply::Image { sha, data: base64::engine::general_purpose::STANDARD.encode(bytes) }
+            }
+            None => HubReply::Error { message: "이미지 없음 / no image".into() },
+        },
         HubRequest::PutImage { sha, data } => match shared.store.put_image(&sha, &data) {
             Ok(()) => HubReply::Ok,
             Err(e) => err(e),

@@ -98,5 +98,8 @@ input.inline { width: 130px; padding: 6px 8px; background: var(--bg); text-align
 .add button { background: var(--primary-soft); color: var(--primary-deep); padding: 8px; }
 
 .version { background: transparent; text-align: center; color: var(--off); font-size: 11px; font-weight: 500; padding: 4px; }
+.link-row { display: flex; justify-content: space-between; background: var(--card); color: var(--text); padding: 11px 14px; border-radius: 14px; margin-top: auto; }
+.link-row span { color: var(--dim); }
+.link-row + .update { margin-top: 0; }
 .update { background: var(--card); color: var(--primary-deep); text-align: left; padding: 10px 14px; border-radius: 14px; margin-top: auto; }
 .update + .actions { margin-top: 0; }

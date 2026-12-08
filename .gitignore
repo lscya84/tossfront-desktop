@@ -1,3 +1,4 @@
 /target
 windows-connector/tray/gen/
 *.msi
+__pycache__/

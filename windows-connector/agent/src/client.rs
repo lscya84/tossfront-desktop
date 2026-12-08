@@ -221,7 +221,8 @@ async fn session(
                 match msg? {
                     None => return Ok(()),
                     Some(Down::Command { id, action }) => {
-                        let allowed = cfg.commands.clone();
+                        // 편집기가 바꾼 허용 목록을 바로 반영 / Pick up allow-list edits immediately.
+                        let allowed = ctx.config.load().commands;
                         let tx2 = res_tx.clone();
                         tokio::task::spawn_blocking(move || {
                             let r = actions::execute(&action, &allowed);

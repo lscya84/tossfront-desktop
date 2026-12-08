@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>덱 편집</title>
+  <link rel="stylesheet" href="editor.css">
+</head>
+<body>
+  <header class="top">
+    <h1>덱 편집</h1>
+    <span id="link" class="state">연결 확인 중</span>
+    <span class="grow"></span>
+    <span id="msg" class="msg"></span>
+    <button id="save" class="primary" disabled>저장</button>
+  </header>
+
+  <main class="body">
+    <section class="left">
+      <div class="bar">
+        <div class="tabs" id="tabs">
+          <button data-page="deck" class="on">스트림덱</button>
+          <button data-page="home">스마트홈</button>
+        </div>
+        <span class="grow"></span>
+        <label class="size">배열
+          <select id="cols"></select><span>×</span><select id="rows"></select>
+        </label>
+      </div>
+
+      <div class="card ha" id="ha">
+        <span class="ha-title">Home Assistant</span>
+        <input id="ha-url" placeholder="http://homeassistant.local:8123" spellcheck="false">
+        <input id="ha-token" type="password" placeholder="장기 토큰 (비워 두면 기존 값 유지)" autocomplete="off">
+        <button id="ha-save">연결 확인</button>
+        <span id="ha-state" class="ha-state"></span>
+      </div>
+
+      <div class="stage">
+        <div id="grid" class="grid"></div>
+      </div>
+    </section>
+
+    <aside class="right">
+      <p id="pick" class="pick">버튼을 고르거나 빈 칸을 눌러 추가하세요</p>
+      <div id="insp" hidden>
+        <section class="card">
+          <div class="imgbox">
+            <canvas id="crop" width="288" height="288" tabindex="0" aria-label="버튼 이미지. Ctrl+V로 붙여넣기"></canvas>
+            <p id="paste-hint" class="paste-hint">Ctrl+V로 이미지 붙여넣기<br><small>또는 파일을 끌어다 놓기</small></p>
+          </div>
+          <div class="row"><span>확대</span><input type="range" id="zoom" min="1" max="4" step="0.01" value="1"></div>
+          <div class="row"><span>모양</span>
+            <div class="seg" id="mask">
+              <button data-v="none">네모</button><button data-v="rounded">둥근 네모</button><button data-v="circle">원</button>
+            </div>
+          </div>
+          <div class="row"><span>바탕</span><div class="swatches" id="bg"></div></div>
+          <div class="row end"><button id="img-clear" class="ghost">이미지 지우기</button></div>
+        </section>
+
+        <section class="card">
+          <label class="row"><span>이름</span><input id="label" maxlength="24"></label>
+          <label class="row"><span>이름 표시</span><input type="checkbox" id="show-label" class="toggle"></label>
+        </section>
+
+        <section class="card">
+          <label class="row"><span>동작</span>
+            <select id="act">
+              <option value="none">없음</option>
+              <option value="run">PC 프로그램 실행</option>
+              <option value="media">미디어</option>
+              <option value="volume">볼륨</option>
+              <option value="sleep">PC 절전</option>
+              <option value="lock">PC 잠금</option>
+              <option value="ha">스마트홈</option>
+            </select>
+          </label>
+          <div id="f-run" class="fields" hidden>
+            <div class="row"><input id="prog" placeholder="프로그램 경로" spellcheck="false"><button id="browse">찾아보기</button></div>
+            <input id="args" placeholder="실행 인자 (선택)" spellcheck="false">
+          </div>
+          <div id="f-media" class="fields" hidden>
+            <div class="seg wide" id="media">
+              <button data-v="previous">이전</button><button data-v="play_pause">재생·정지</button><button data-v="next">다음</button>
+            </div>
+          </div>
+          <div id="f-volume" class="fields" hidden>
+            <div class="seg wide" id="volume">
+              <button data-v="down">내림</button><button data-v="up">올림</button><button data-v="mute">음소거</button>
+            </div>
+          </div>
+          <div id="f-ha" class="fields" hidden>
+            <select id="entity"></select>
+            <div class="seg wide" id="service"></div>
+          </div>
+        </section>
+
+        <button id="del" class="danger">버튼 삭제</button>
+      </div>
+    </aside>
+  </main>
+
+  <div id="offline" class="offline" hidden><p>토스프론트와 연결되면 편집할 수 있어요</p></div>
+  <script src="editor.js"></script>
+</body>
+</html>

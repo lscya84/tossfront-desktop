@@ -1,0 +1,157 @@
+//! 덱 편집기 창과 명령 / Deck editor window and commands.
+use serde::{Deserialize, Serialize};
+use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
+use tauri_plugin_dialog::DialogExt;
+use toss_agent::CommandEntry;
+use toss_proto::deck::{DeckLayout, HaEntity, HubReply, HubRequest, KeyAction};
+use toss_proto::msg::Action;
+
+use crate::AppState;
+
+/// 덱 버튼 실행 허용 항목 이름의 접두사 / Prefix of allow-list names owned by deck keys.
+const KEY_PREFIX: &str = "k-";
+
+/// 풀 앱 창으로 연다. 이미 열려 있으면 앞으로 / Opens as a full window or brings it to front.
+pub fn open(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("editor") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        return;
+    }
+    crate::close_main(app);
+    let built = WebviewWindowBuilder::new(app, "editor", WebviewUrl::App("editor.html".into()))
+        .title("덱 편집 · 토스 커넥터")
+        .inner_size(1180.0, 780.0)
+        .min_inner_size(960.0, 640.0)
+        .center()
+        .build();
+    if let Err(e) = built {
+        tracing::error!("편집기 창 실패 / editor window failed: {e}");
+    }
+}
+
+#[tauri::command]
+pub fn open_editor(app: AppHandle) {
+    open(&app);
+}
+
+#[derive(Serialize)]
+pub struct DeckData {
+    layout: DeckLayout,
+    images: Vec<String>,
+    commands: Vec<CommandEntry>,
+}
+
+#[tauri::command]
+pub async fn deck_load(state: State<'_, AppState>) -> Result<DeckData, String> {
+    match state.agent.request(HubRequest::GetDeck).await.map_err(|e| e.to_string())? {
+        HubReply::Deck { layout, images } => Ok(DeckData { layout, images, commands: state.agent.config().load().commands }),
+        other => Err(format!("예상 못한 응답 / unexpected: {other:?}")),
+    }
+}
+
+#[tauri::command]
+pub async fn deck_image(state: State<'_, AppState>, sha: String) -> Result<String, String> {
+    match state.agent.request(HubRequest::GetImage { sha }).await.map_err(|e| e.to_string())? {
+        HubReply::Image { data, .. } => Ok(data),
+        other => Err(format!("예상 못한 응답 / unexpected: {other:?}")),
+    }
+}
+
+#[derive(Deserialize)]
+pub struct ImageIn {
+    sha: String,
+    data: String,
+}
+
+#[derive(Deserialize)]
+pub struct ProgramIn {
+    key: String,
+    label: String,
+    program: String,
+    #[serde(default)]
+    args: Vec<String>,
+}
+
+/// 없는 이미지 올리기 → 배치 저장 → 실행 허용 목록 맞추기
+/// Upload missing images → save layout → sync the allow-list.
+#[tauri::command]
+pub async fn deck_save(state: State<'_, AppState>, layout: DeckLayout, images: Vec<ImageIn>, programs: Vec<ProgramIn>) -> Result<(), String> {
+    layout.validate()?;
+    // PC 실행 버튼은 자기 id만 실행할 수 있다 / A PC run key may only run its own id.
+    for k in layout.pages.iter().flat_map(|p| p.keys.iter()) {
+        if let KeyAction::Pc { action: Action::Run { name } } = &k.action {
+            if name != &k.id || !k.id.starts_with(KEY_PREFIX) {
+                return Err("버튼 실행 이름 오류 / bad run target".into());
+            }
+            if !programs.iter().any(|p| p.key == k.id && !p.program.trim().is_empty()) {
+                return Err(format!("'{}' 버튼의 프로그램을 골라 주세요", k.label));
+            }
+        }
+    }
+    let have = match state.agent.request(HubRequest::GetDeck).await.map_err(|e| e.to_string())? {
+        HubReply::Deck { images, .. } => images,
+        _ => Vec::new(),
+    };
+    let needed = layout.images();
+    for img in images.into_iter().filter(|i| needed.contains(&i.sha) && !have.contains(&i.sha)) {
+        state.agent.request(HubRequest::PutImage { sha: img.sha, data: img.data }).await.map_err(|e| e.to_string())?;
+    }
+    state.agent.request(HubRequest::PutDeck { layout: layout.clone() }).await.map_err(|e| e.to_string())?;
+
+    let run_keys: Vec<&str> = layout
+        .pages
+        .iter()
+        .flat_map(|p| p.keys.iter())
+        .filter(|k| matches!(k.action, KeyAction::Pc { action: Action::Run { .. } }))
+        .map(|k| k.id.as_str())
+        .collect();
+    state
+        .agent
+        .config()
+        .update(|c| {
+            c.commands.retain(|e| !e.name.starts_with(KEY_PREFIX));
+            for p in programs.iter().filter(|p| run_keys.contains(&p.key.as_str())) {
+                c.commands.push(CommandEntry {
+                    name: p.key.clone(),
+                    label: Some(p.label.clone()),
+                    program: p.program.trim().trim_matches('"').to_string(),
+                    args: p.args.clone(),
+                });
+            }
+        })
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn ha_status(state: State<'_, AppState>) -> Result<HubReply, String> {
+    state.agent.request(HubRequest::HaStatus).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn ha_config(state: State<'_, AppState>, url: String, token: Option<String>) -> Result<HubReply, String> {
+    let token = token.map(|t| t.trim().to_string()).filter(|t| !t.is_empty());
+    state.agent.request(HubRequest::HaConfig { url, token }).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn ha_entities(state: State<'_, AppState>) -> Result<Vec<HaEntity>, String> {
+    match state.agent.request(HubRequest::HaEntities).await.map_err(|e| e.to_string())? {
+        HubReply::HaEntities { items } => Ok(items),
+        other => Err(format!("예상 못한 응답 / unexpected: {other:?}")),
+    }
+}
+
+/// 실행할 프로그램 고르기 / Pick a program to run.
+#[tauri::command]
+pub async fn pick_program(app: AppHandle) -> Option<String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        app.dialog().file().set_title("실행할 프로그램").add_filter("프로그램", &["exe", "lnk", "bat", "cmd", "url"]).blocking_pick_file()
+    })
+    .await
+    .ok()
+    .flatten()
+    .map(|p| p.to_string())
+}

@@ -55,8 +55,12 @@ HA 토큰은 **관리자가 아닌 HA 사용자**로 만든 장기 토큰을 권
 | `ha_entities` | `ha_entities { items: [{entity_id, name, domain, state}] }` |
 
 ## 5. 덱 화면 연동 / Deck UI
+> 2호기 런처(docs/DEVICE-2.md)와 함께 쓰는 방식: 수신기 배치의 스트림덱 페이지에 버튼이 하나라도 있으면 그 배치를 보여주고,
+> 없으면 기존 기기 로컬 버튼(`deck.json`, 길게 눌러 편집)을 그대로 쓴다. 스마트홈 페이지는 수신기 배치만 쓴다.
+> CPU/GPU/RAM 그래프 카드, 하단 볼륨·전원, 스와이프 등 2호기 화면 구성은 바꾸지 않는다.
+
 - 수신기 로컬 소켓: `get_deck`, `press { page, key }`, `get_image { sha }` 요청, `deck_changed` · `ha_states { states }` 알림.
-- `hub_ui.py`(127.0.0.1:47821): `GET /deck`(배치 + HA 상태 + PC 연결 여부), `GET /img/<sha>`, `POST /press`.
+- `hub_ui.py`(127.0.0.1:47821): 기존 `GET /state` 응답에 `layout`(수신기 배치)과 `ha`(HA 상태)를 더한다. `GET /img/<sha>`, `POST /press`. 기존 `/deck`(로컬 버튼)은 그대로.
 - `Main.qml`: 스와이프 두 페이지에 그리드를 그린다. 이미지가 있으면 이미지 그대로(마스킹은 이미 적용), 없으면 이름 타일. 스마트홈 타일은 켜짐이면 파란 바탕.
 - 버튼 누름은 수신기가 처리: `pc` → 연결된 PC로 명령, `ha` → HA 서비스 호출 후 상태 즉시 갱신.
 - HA 상태는 덱이 켜져 있을 때 3초마다 확인, 바뀐 것만 알린다.

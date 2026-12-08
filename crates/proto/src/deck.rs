@@ -165,6 +165,10 @@ pub fn is_sha(s: &str) -> bool {
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum HubRequest {
     GetDeck,
+    /// 다시 편집할 때 원본 이미지 받기 / Fetch an image for re-editing.
+    GetImage {
+        sha: String,
+    },
     PutImage {
         sha: String,
         /// base64 PNG
@@ -202,6 +206,10 @@ pub enum HubReply {
     },
     HaEntities {
         items: Vec<HaEntity>,
+    },
+    Image {
+        sha: String,
+        data: String,
     },
 }
 
