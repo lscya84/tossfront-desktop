@@ -23,6 +23,10 @@ Window {
     property double pairUntil: 0
     property bool pairing: Date.now() < pairUntil && clock.getTime() < pairUntil
     function hubCall(path, body) {
+        if (path === "/volume") {
+            root.volumeNotice = body.step === "up" ? "+ 볼륨" : body.step === "down" ? "− 볼륨" : "음소거 전환"
+            volumeNoticeTimer.restart()
+        }
         const req = new XMLHttpRequest()
         req.onreadystatechange = function() {
             if (req.readyState !== XMLHttpRequest.DONE) return
@@ -30,9 +34,9 @@ Window {
                 root.hubReady = req.status === 200
                 root.hub = root.hubReady ? JSON.parse(req.responseText) : ({connected: [], items: []})
                 if (root.hub.event === "pair_done" || root.hub.event === "pair_failed") root.pairUntil = 0
-            } else if (path === "/volume") {
-                root.volumeNotice = req.status === 200 ? "" : "PC 연결을 확인해 주세요"
-                if (root.volumeNotice) volumeNoticeTimer.restart()
+            } else if (path === "/volume" && req.status !== 200) {
+                root.volumeNotice = "PC 연결을 확인해 주세요"
+                volumeNoticeTimer.restart()
             } else if (path === "/open" && req.status === 200) {
                 const reply = JSON.parse(req.responseText)
                 if (reply.seconds) root.pairUntil = Date.now() + reply.seconds * 1000
