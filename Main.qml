@@ -17,10 +17,13 @@ Window {
     property var hub: ({connected: [], items: []})
     readonly property var receiverUpdate: hub.update || ({})
     readonly property bool updateBadge: !!receiverUpdate.latest && receiverUpdate.latest !== receiverUpdate.current
+    property bool installRequestPending: false
+    property bool installRequestFailed: false
     function updateLabel() {
         const version = receiverUpdate.current ? "v" + receiverUpdate.current : "—"
-        if (receiverUpdate.status === "checking") return version + " · 확인 중"
+        if (installRequestPending || receiverUpdate.status === "checking") return version + " · 확인 중"
         if (receiverUpdate.status === "installing") return version + " · 설치 중"
+        if (installRequestFailed || receiverUpdate.status === "install_error") return version + " · 설치 실패"
         if (receiverUpdate.status === "error") return version + " · 확인 실패"
         if (updateBadge) return version + " → v" + receiverUpdate.latest
         return receiverUpdate.status === "current" ? version + " · 최신 버전" : version
@@ -75,7 +78,11 @@ Window {
         const req = new XMLHttpRequest()
         req.onreadystatechange = function() {
             if (req.readyState !== XMLHttpRequest.DONE) return
-            if (path === "/deck" || path === "/deck-run") {
+            if (path === "/update-install") {
+                installRequestPending = false
+                installRequestFailed = req.status !== 202 && req.status !== 409
+                hubCall("/state")
+            } else if (path === "/deck" || path === "/deck-run") {
                 deckBusy = false
                 if (req.status === 200 && path === "/deck") {
                     root.hub = Object.assign({}, root.hub, {deck: JSON.parse(req.responseText).deck})
@@ -626,9 +633,15 @@ Window {
             RowButton {
                 id: receiverRow
                 visible: root.page === "설정"
-                label: "수신기 업데이트"
+                label: "업데이트 확인"
                 detail: root.updateLabel()
-                onActivated: root.hubCall("/update-check")
+                enabled: !root.installRequestPending && root.receiverUpdate.status !== "installing"
+                    && root.receiverUpdate.status !== "checking"
+                onActivated: {
+                    root.installRequestFailed = false
+                    root.installRequestPending = true
+                    root.hubCall("/update-install")
+                }
                 Rectangle {
                     x: 215; anchors.verticalCenter: parent.verticalCenter
                     width: 11; height: 11; radius: 6; color: "#f04452"

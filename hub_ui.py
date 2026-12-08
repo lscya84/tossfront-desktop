@@ -32,7 +32,7 @@ def watch():
             with lock:
                 version = info.get("version")
                 if version != updater["current"]:
-                    updater.update(current=version, latest=None, status="idle")
+                    updater.update(current=version, latest=None, status="current" if updater["latest"] == version else "idle", deadline=None)
             with wire() as s, s.makefile("rb") as stream:
                 for line in stream:
                     event = json.loads(line)
@@ -41,11 +41,12 @@ def watch():
                         if kind == "pair_code":
                             state["candidate"] = {k:event.get(k) for k in ("name","code")}
                         elif kind == "update_available":
-                            updater.update(current=event.get("current"), latest=event.get("latest"), status="available")
+                            if updater["status"] != "installing":
+                                updater.update(current=event.get("current"), latest=event.get("latest"), status="available")
                         elif kind == "updating":
-                            updater.update(latest=event.get("version"), status="installing")
+                            updater.update(latest=event.get("version"), status="installing", deadline=time.monotonic() + 300)
                         elif kind == "update_failed":
-                            updater["status"] = "error"
+                            updater.update(status="install_error", deadline=None)
                         elif kind == "volume":
                             level, muted = event.get("level"), event.get("muted")
                             if type(level) is int and 0 <= level <= 100 and type(muted) is bool:
@@ -84,11 +85,13 @@ def request(msg, expected, timeout=2):
             return {}
         for line in stream:
             value = json.loads(line)
-            if value.get("event") in (expected,"error"):
+            events = (expected,) if isinstance(expected, str) else expected
+            if value.get("event") in (*events, "error"):
                 return value
     raise OSError("hub not responding")
 
-def check_update():
+def check_update(install=False):
+    ready_to_install = False
     try:
         result = request({"op":"update_check"}, "update", timeout=20)
         if result.get("event") != "update":
@@ -97,17 +100,49 @@ def check_update():
             if updater["status"] != "installing":
                 updater.update(current=result["current"], latest=result.get("latest"),
                                status="available" if result["available"] else "current")
+                ready_to_install = install and result["available"]
     except (OSError, ValueError, KeyError):
         with lock:
             if updater["status"] != "installing":
                 updater["status"] = "error"
+    if ready_to_install:
+        try:
+            start_update_install()
+        except OSError:
+            pass
 
-def start_update_check():
+def start_update_check(install=False):
     with lock:
         if updater["status"] in ("checking", "installing"):
-            return
+            return False
         updater["status"] = "checking"
-    threading.Thread(target=check_update,daemon=True).start()
+    threading.Thread(target=check_update,args=(install,),daemon=True).start()
+    return True
+
+def expire_update_install():
+    with lock:
+        if (updater["status"] == "installing"
+                and updater.get("deadline") is not None
+                and time.monotonic() >= updater["deadline"]):
+            updater.update(status="install_error", deadline=None)
+
+
+def start_update_install():
+    with lock:
+        if updater["status"] not in ("available", "install_error") or not updater["latest"]:
+            return False
+        updater.update(status="installing", deadline=time.monotonic() + 420)
+    try:
+        reply = request({"op":"update_apply"}, ("updating", "update_failed"), timeout=135)
+        if reply.get("event") != "updating":
+            raise OSError("Receiver did not start installation")
+        return True
+    except OSError:
+        with lock:
+            if updater["status"] == "installing":
+                updater.update(status="install_error", deadline=None)
+        raise
+
 
 def clean_deck(data):
     if not isinstance(data, list) or len(data) != 15:
@@ -221,10 +256,11 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed() or self.path != "/state":
             return self.respond(403,{})
         try:
+            expire_update_install()
             value = request({"op":"list"},"paired")
             with lock:
                 value.update(state)
-                value["update"] = dict(updater)
+                value["update"] = {k: updater[k] for k in ("current", "latest", "status")}
                 devices = value.get("connected", [])
                 value["volume"] = volumes.get(devices[0]) if len(devices) == 1 else None
                 value["metrics"] = list(metric_history.get(devices[0], ())) if len(devices) == 1 else []
@@ -240,7 +276,7 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(503,{})
 
     def do_POST(self):
-        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/press"):
+        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/update-install","/press"):
             return self.respond(403,{})
         try:
             if self.path == "/press":
@@ -253,6 +289,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(400,{})
                 result = request({"op":"press","page":page,"key":key},"pressed",timeout=12)
                 return self.respond(200 if result.get("ok") else 502,result)
+            if self.path == "/update-install":
+                return self.respond(202 if start_update_check(install=True) else 409, {})
             if self.path == "/update-check":
                 start_update_check()
                 return self.respond(202, {})
