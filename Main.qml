@@ -5,7 +5,14 @@ Window {
     id: root
     title: "Toss Debian Launcher"
     width: 800; height: 1280; visible: true; visibility: Window.FullScreen
-    color: "#f2f4f6"
+    color: "#111216"
+    Rectangle {
+        anchors.fill: parent
+        anchors.margins: 4
+        radius: 36
+        color: "#f2f4f6"
+        antialiasing: true
+    }
     property date clock: new Date()
     Timer { interval: 1000; repeat: true; running: true; onTriggered: root.clock = new Date() }
     property string page: ""
