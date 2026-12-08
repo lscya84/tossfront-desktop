@@ -215,7 +215,7 @@ fn watch_updates(app: AppHandle) {
 }
 
 #[tauri::command]
-fn close_window(app: AppHandle) {
+async fn close_window(app: AppHandle) {
     close_main(&app);
 }
 
