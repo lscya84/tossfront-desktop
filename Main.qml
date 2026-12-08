@@ -15,9 +15,31 @@ Window {
     }
     property date clock: new Date()
     Timer { interval: 1000; repeat: true; running: true; onTriggered: root.clock = new Date() }
+    property var hub: ({connected: [], items: []})
+    property bool hubReady: false
+    property double pairUntil: 0
+    property bool pairing: Date.now() < pairUntil && clock.getTime() < pairUntil
+    function hubCall(path, body) {
+        const req = new XMLHttpRequest()
+        req.onreadystatechange = function() {
+            if (req.readyState !== XMLHttpRequest.DONE) return
+            if (path === "/state") {
+                root.hubReady = req.status === 200
+                root.hub = root.hubReady ? JSON.parse(req.responseText) : ({connected: [], items: []})
+                if (root.hub.event === "pair_done" || root.hub.event === "pair_failed") root.pairUntil = 0
+            } else if (path === "/open" && req.status === 200) {
+                const reply = JSON.parse(req.responseText)
+                if (reply.seconds) root.pairUntil = Date.now() + reply.seconds * 1000
+            }
+        }
+        req.open(path === "/state" ? "GET" : "POST", "http://127.0.0.1:47821" + path)
+        req.setRequestHeader("X-Toss-Launcher", "hub-ui")
+        req.send(body ? JSON.stringify(body) : "")
+    }
+    Timer { interval: 1000; repeat: true; running: true; triggeredOnStart: true; onTriggered: root.hubCall("/state") }
     property string page: ""
     function navigate(target) {
-        if (page === "PC 연결" && target !== page && connector.pairing.active) connector.pairStop()
+        if (page === "PC 연결" && target !== page && pairing) { hubCall("/close"); pairUntil = 0 }
         page = target
     }
     property int previewSize: 26
@@ -98,7 +120,7 @@ Window {
                 Row {
                     anchors.right: parent.right; anchors.verticalCenter: parent.verticalCenter
                     spacing: 8
-                    StatusIcon { kind: "pc"; lit: !!connector.host; description: lit ? "PC 연결됨" : "PC 연결 대기"; onActivated: root.navigate("PC 연결") }
+                    StatusIcon { kind: "pc"; lit: root.hub.connected.length > 0; description: lit ? "PC 연결됨" : "PC 연결 대기"; onActivated: root.navigate("PC 연결") }
                     StatusIcon { kind: "wifi"; lit: !!(connector.connected && connector.sys.links && connector.sys.links.wlan); description: lit ? "Wi-Fi 연결됨" : "Wi-Fi 미연결"; onActivated: root.navigate("네트워크") }
                     StatusIcon { kind: "bt"; lit: !!(connector.connected && connector.sys.net && connector.sys.net.bt_present); description: lit ? "블루투스 어댑터 감지" : "블루투스 어댑터 미감지"; onActivated: root.navigate("블루투스") }
                     StatusIcon { kind: "settings"; lit: root.page === "설정"; description: "설정"; onActivated: root.navigate("설정") }
@@ -108,33 +130,33 @@ Window {
             RowButton { visible: root.page !== ""; label: "뒤로"; onActivated: root.navigate(root.page === "설정" ? "" : "설정") }
             Label {
                 visible: root.page === "PC 연결"
-                text: connector.host ? connector.host.name + " 연결됨" : "연결된 PC 없음"
+                text: !root.hubReady ? "수신기에 연결할 수 없어요" : root.hub.connected.length ? "PC " + root.hub.connected.length + "대 연결됨" : "연결된 PC 없음"
                 font.pixelSize: 26
             }
             RowButton {
-                visible: root.page === "PC 연결" && connector.connected
-                label: connector.pairing.active ? "페어링 중지" : "새 PC 연결"
-                onActivated: connector.pairing.active ? connector.pairStop() : connector.pairStart()
+                visible: root.page === "PC 연결" && root.hubReady
+                label: root.pairing ? "페어링 중지" : "새 PC 연결"
+                onActivated: { if (root.pairing) { root.hubCall("/close"); root.pairUntil = 0 } else root.hubCall("/open") }
             }
             Label {
-                visible: root.page === "PC 연결" && connector.pairing.active
-                text: connector.pairing.candidate ? "PC 화면과 페어링 코드를 비교해 주세요" : "PC에서 커넥터의 페어링을 시작해 주세요."
+                visible: root.page === "PC 연결" && root.pairing
+                text: root.hub.candidate ? "PC 화면과 페어링 코드를 비교해 주세요" : "PC에서 커넥터의 페어링을 시작해 주세요."
                 font.pixelSize: 24
             }
             Label {
-                visible: root.page === "PC 연결" && !!connector.pairing.candidate
-                text: connector.pairing.candidate ? String(connector.pairing.candidate.code) : ""
+                visible: root.page === "PC 연결" && !!root.hub.candidate
+                text: root.hub.candidate ? String(root.hub.candidate.code) : ""
                 font.pixelSize: 44
             }
             RowButton {
-                visible: root.page === "PC 연결" && !!connector.pairing.candidate
+                visible: root.page === "PC 연결" && !!root.hub.candidate
                 label: "코드가 같아요"
-                onActivated: if (connector.pairing.candidate) connector.pairAccept(connector.pairing.candidate.code)
+                onActivated: if (root.hub.candidate) root.hubCall("/decide", {accept: true, code: root.hub.candidate.code})
             }
             RowButton {
-                visible: root.page === "PC 연결" && !!connector.pairing.candidate
+                visible: root.page === "PC 연결" && !!root.hub.candidate
                 label: "거절"
-                onActivated: connector.pairReject()
+                onActivated: root.hubCall("/decide", {accept: false, code: root.hub.candidate.code})
             }
             Repeater {
                 model: root.page === "설정" ? [{n:"네트워크", d:"Wi-Fi · 이더넷"}, {n:"블루투스",d:"기기 연결"},{n:"디스플레이",d:"밝기 · 회전"},{n:"글꼴",d:"프리텐다드"},{n:"글자 크기",d:"미리보기"},{n:"사운드",d:"출력 · 입력"}] : []
