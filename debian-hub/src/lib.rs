@@ -57,6 +57,11 @@ pub enum Event {
         level: u8,
         muted: bool,
     },
+    /// PC 종료 예약 상태 / PC shutdown schedule.
+    Power {
+        fingerprint: String,
+        shutdown_at: Option<u64>,
+    },
     Result {
         fingerprint: String,
         id: u64,
@@ -135,6 +140,7 @@ struct PendingPair {
 struct LastState {
     media: Option<Event>,
     volume: Option<Event>,
+    power: Option<Event>,
 }
 
 struct Shared {
@@ -301,6 +307,7 @@ impl Hub {
             if let Some(l) = last.get(&fp) {
                 out.extend(l.media.iter().cloned());
                 out.extend(l.volume.iter().cloned());
+                out.extend(l.power.iter().cloned());
             }
         }
         out
@@ -516,6 +523,11 @@ async fn pump(
                     Some(Up::Media(media)) => {
                         let ev = Event::Media { fingerprint: fingerprint.clone(), media };
                         shared.last.lock().unwrap().entry(fingerprint).or_default().media = Some(ev.clone());
+                        let _ = shared.events.send(ev);
+                    }
+                    Some(Up::Power { shutdown_at }) => {
+                        let ev = Event::Power { fingerprint: fingerprint.clone(), shutdown_at };
+                        shared.last.lock().unwrap().entry(fingerprint).or_default().power = Some(ev.clone());
                         let _ = shared.events.send(ev);
                     }
                     Some(Up::Volume { level, muted }) => {

@@ -17,6 +17,7 @@ hub_deck = {"layout": None, "ha": {"ok": False, "states": {}}}
 images = {}
 lock = threading.Lock()
 volumes = {}
+power = {}
 metric_history = {}
 updater = {"current": None, "latest": None, "status": "idle"}
 
@@ -47,6 +48,9 @@ def watch():
                             updater.update(latest=event.get("version"), status="installing", deadline=time.monotonic() + 300)
                         elif kind == "update_failed":
                             updater.update(status="install_error", deadline=None)
+                        elif kind == "power":
+                            at = event.get("shutdown_at")
+                            power[event["fingerprint"]] = at if type(at) is int else None
                         elif kind == "volume":
                             level, muted = event.get("level"), event.get("muted")
                             if type(level) is int and 0 <= level <= 100 and type(muted) is bool:
@@ -62,6 +66,7 @@ def watch():
                             del samples[:-30]
                         elif kind == "disconnected":
                             volumes.pop(event.get("fingerprint"), None)
+                            power.pop(event.get("fingerprint"), None)
                             metric_history.pop(event.get("fingerprint"), None)
                         elif kind in ("pair_done","pair_failed"):
                             state.update(event=kind,candidate=None)
@@ -74,6 +79,7 @@ def watch():
         with lock:
             state["candidate"] = None
             volumes.clear()
+            power.clear()
             metric_history.clear()
         time.sleep(1)
 
@@ -173,10 +179,13 @@ def save_deck(data):
     pending.replace(DECK_FILE)
 
 def run_named(target, name):
+    return command_result(target, {"kind":"run", "name":name})
+
+def command_result(target, action):
+    # 명령을 보내고 PC의 실행 결과까지 기다린다 / Send a command and wait for the PC's result
     with wire() as s, s.makefile("rb") as stream:
-        s.settimeout(4)
-        action = {"op":"command", "target":target, "action":{"kind":"run", "name":name}}
-        s.sendall(json.dumps(action).encode() + b"\n")
+        s.settimeout(6)
+        s.sendall(json.dumps({"op":"command", "target":target, "action":action}).encode() + b"\n")
         command_id = None
         for line in stream:
             event = json.loads(line)
@@ -263,6 +272,7 @@ class Handler(BaseHTTPRequestHandler):
                 value["update"] = {k: updater[k] for k in ("current", "latest", "status")}
                 devices = value.get("connected", [])
                 value["volume"] = volumes.get(devices[0]) if len(devices) == 1 else None
+                value["shutdown_at"] = power.get(devices[0]) if len(devices) == 1 else None
                 value["metrics"] = list(metric_history.get(devices[0], ())) if len(devices) == 1 else []
             value["deck"] = load_deck()
             value["layout"] = hub_layout()
@@ -276,9 +286,26 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(503,{})
 
     def do_POST(self):
-        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/update-install","/press"):
+        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/update-install","/press","/power"):
             return self.respond(403,{})
         try:
+            if self.path == "/power":
+                size = int(self.headers.get("Content-Length","0"))
+                if not 1 <= size <= 64:
+                    return self.respond(400,{})
+                data = json.loads(self.rfile.read(size))
+                minutes = data.get("minutes") if isinstance(data, dict) else None
+                if isinstance(data, dict) and set(data) == {"cancel"} and data["cancel"] is True:
+                    action = {"kind":"cancel_shutdown"}
+                elif isinstance(data, dict) and set(data) == {"minutes"} and type(minutes) is int and 0 <= minutes <= 1440:
+                    action = {"kind":"shutdown","minutes":minutes}
+                else:
+                    return self.respond(400,{})
+                devices = request({"op":"list"},"paired").get("connected",[])
+                if len(devices) != 1:
+                    return self.respond(409,{})
+                ok = command_result(devices[0], action)
+                return self.respond(200 if ok else 422,{"ok":ok})
             if self.path == "/press":
                 size = int(self.headers.get("Content-Length","0"))
                 if not 1 <= size <= 256:

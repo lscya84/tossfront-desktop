@@ -26,6 +26,10 @@ pub enum Up {
         id: u64,
         req: HubRequest,
     },
+    /// 예약된 종료 시각(밀리초, 없으면 None) / Scheduled shutdown time in epoch ms.
+    Power {
+        shutdown_at: Option<u64>,
+    },
     /// 현재 볼륨(0~100)과 음소거. 바뀔 때마다 보낸다 / Current volume and mute, sent on change.
     Volume {
         level: u8,
@@ -109,6 +113,12 @@ pub enum Action {
     },
     Sleep,
     Lock,
+    /// PC 종료. 0이면 지금, 그 외 n분 뒤(최대 24시간) / Shut down now (0) or in n minutes (max 24 h).
+    Shutdown {
+        minutes: u16,
+    },
+    /// 예약한 종료 취소 / Cancel a scheduled shutdown.
+    CancelShutdown,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -177,6 +187,14 @@ mod tests {
         assert_eq!(s, r#"{"type":"command","id":1,"action":{"kind":"set_volume","level":35}}"#);
         let v: Up = serde_json::from_str(r#"{"type":"volume","level":35,"muted":false}"#).unwrap();
         assert_eq!(v, Up::Volume { level: 35, muted: false });
+    }
+
+    #[test]
+    fn shutdown_messages() {
+        let a = Down::Command { id: 2, action: Action::Shutdown { minutes: 30 } };
+        assert_eq!(serde_json::to_string(&a).unwrap(), r#"{"type":"command","id":2,"action":{"kind":"shutdown","minutes":30}}"#);
+        let p: Up = serde_json::from_str(r#"{"type":"power","shutdown_at":null}"#).unwrap();
+        assert_eq!(p, Up::Power { shutdown_at: None });
     }
 
     #[test]
