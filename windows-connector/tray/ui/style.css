@@ -97,4 +97,6 @@ input.inline { width: 130px; padding: 6px 8px; background: var(--bg); text-align
 .add input { background: var(--bg); padding: 8px 10px; }
 .add button { background: var(--primary-soft); color: var(--primary-deep); padding: 8px; }
 
-.version { text-align: center; color: var(--off); font-size: 11px; }
+.version { background: transparent; text-align: center; color: var(--off); font-size: 11px; font-weight: 500; padding: 4px; }
+.update { background: var(--card); color: var(--primary-deep); text-align: left; padding: 10px 14px; border-radius: 14px; margin-top: auto; }
+.update + .actions { margin-top: 0; }
