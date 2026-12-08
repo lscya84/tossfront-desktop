@@ -85,11 +85,13 @@ def request(msg, expected, timeout=2):
             return {}
         for line in stream:
             value = json.loads(line)
-            if value.get("event") in (expected,"error"):
+            events = (expected,) if isinstance(expected, str) else expected
+            if value.get("event") in (*events, "error"):
                 return value
     raise OSError("hub not responding")
 
-def check_update():
+def check_update(install=False):
+    ready_to_install = False
     try:
         result = request({"op":"update_check"}, "update", timeout=20)
         if result.get("event") != "update":
@@ -98,17 +100,24 @@ def check_update():
             if updater["status"] != "installing":
                 updater.update(current=result["current"], latest=result.get("latest"),
                                status="available" if result["available"] else "current")
+                ready_to_install = install and result["available"]
     except (OSError, ValueError, KeyError):
         with lock:
             if updater["status"] != "installing":
                 updater["status"] = "error"
+    if ready_to_install:
+        try:
+            start_update_install()
+        except OSError:
+            pass
 
-def start_update_check():
+def start_update_check(install=False):
     with lock:
         if updater["status"] in ("checking", "installing"):
-            return
+            return False
         updater["status"] = "checking"
-    threading.Thread(target=check_update,daemon=True).start()
+    threading.Thread(target=check_update,args=(install,),daemon=True).start()
+    return True
 
 def expire_update_install():
     with lock:
@@ -124,7 +133,9 @@ def start_update_install():
             return False
         updater.update(status="installing", deadline=time.monotonic() + 420)
     try:
-        request({"op":"update_apply"}, None)
+        reply = request({"op":"update_apply"}, ("updating", "update_failed"), timeout=135)
+        if reply.get("event") != "updating":
+            raise OSError("Receiver did not start installation")
         return True
     except OSError:
         with lock:
@@ -279,7 +290,7 @@ class Handler(BaseHTTPRequestHandler):
                 result = request({"op":"press","page":page,"key":key},"pressed",timeout=12)
                 return self.respond(200 if result.get("ok") else 502,result)
             if self.path == "/update-install":
-                return self.respond(202 if start_update_install() else 409, {})
+                return self.respond(202 if start_update_check(install=True) else 409, {})
             if self.path == "/update-check":
                 start_update_check()
                 return self.respond(202, {})

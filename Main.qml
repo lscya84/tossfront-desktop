@@ -21,8 +21,8 @@ Window {
     property bool installRequestFailed: false
     function updateLabel() {
         const version = receiverUpdate.current ? "v" + receiverUpdate.current : "—"
-        if (receiverUpdate.status === "checking") return version + " · 확인 중"
-        if (installRequestPending || receiverUpdate.status === "installing") return version + " · 설치 중"
+        if (installRequestPending || receiverUpdate.status === "checking") return version + " · 확인 중"
+        if (receiverUpdate.status === "installing") return version + " · 설치 중"
         if (installRequestFailed || receiverUpdate.status === "install_error") return version + " · 설치 실패"
         if (receiverUpdate.status === "error") return version + " · 확인 실패"
         if (updateBadge) return version + " → v" + receiverUpdate.latest
@@ -636,23 +636,16 @@ Window {
                 label: "업데이트 확인"
                 detail: root.updateLabel()
                 enabled: !root.installRequestPending && root.receiverUpdate.status !== "installing"
-                onActivated: { root.installRequestFailed = false; root.hubCall("/update-check") }
-                Rectangle {
-                    x: 215; anchors.verticalCenter: parent.verticalCenter
-                    width: 11; height: 11; radius: 6; color: "#f04452"
-                    visible: root.updateBadge
-                }
-            }
-            RowButton {
-                visible: root.page === "설정" && root.updateBadge
-                enabled: !root.installRequestPending && ["available", "install_error"].includes(root.receiverUpdate.status)
-                label: root.installRequestPending || root.receiverUpdate.status === "installing"
-                    ? "설치 중" : "지금 설치"
-                detail: "v" + (root.receiverUpdate.latest || "")
+                    && root.receiverUpdate.status !== "checking"
                 onActivated: {
                     root.installRequestFailed = false
                     root.installRequestPending = true
                     root.hubCall("/update-install")
+                }
+                Rectangle {
+                    x: 215; anchors.verticalCenter: parent.verticalCenter
+                    width: 11; height: 11; radius: 6; color: "#f04452"
+                    visible: root.updateBadge
                 }
             }
             Repeater {
