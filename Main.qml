@@ -223,7 +223,6 @@ Window {
             Label { id: noticeText; anchors.centerIn: parent; text: root.volumeNotice; color: "white"; font.pixelSize: 22 }
         }
         Label {
-            visible: root.homePage === 0
             anchors.left: rail.left
             text: "마스터 볼륨"
             font.pixelSize: 22
@@ -231,7 +230,6 @@ Window {
         }
         Rectangle {
             id: muteKey
-            visible: root.homePage === 0
             y: 34; width: 56; height: 56; radius: 17
             color: "#e8edf3"
             Accessible.role: Accessible.Button
@@ -255,7 +253,6 @@ Window {
         }
         Item {
             id: rail
-            visible: root.homePage === 0
             anchors { left: muteKey.right; leftMargin: 20; right: pageDot.left; rightMargin: 36 }
             y: 34; height: 56
             Repeater {
