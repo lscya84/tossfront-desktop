@@ -48,6 +48,20 @@ Window {
     }
     Timer { interval: 1000; repeat: true; running: true; triggeredOnStart: true; onTriggered: root.hubCall("/state") }
     property string page: ""
+    property int homePage: 0
+    property int saverDelayMs: 60000
+    property bool saver: false
+    property int clockSlot: 0
+    readonly property bool pcConnected: hubReady && hub.connected.length > 0
+    Timer {
+        id: offlineDelay
+        interval: root.saverDelayMs
+        running: root.hubReady && !root.pcConnected && root.page === "" && !root.saver
+        onTriggered: root.saver = true
+    }
+    onPcConnectedChanged: if (pcConnected) saver = false
+    Timer { interval: 30000; repeat: true; running: root.saver; onTriggered: root.clockSlot = (root.clockSlot + 5) % 9 }
+
     function navigate(target) {
         if (page === "PC 연결" && target !== page && pairing) { hubCall("/close"); pairUntil = 0 }
         page = target
@@ -137,7 +151,13 @@ Window {
                     StatusIcon { kind: "settings"; lit: root.page === "설정"; description: "설정"; onActivated: root.navigate("설정") }
                 }
             }
-            Label { text: root.page || "내 토스프론트"; font.bold: true; font.pixelSize: 52; bottomPadding: 24 }
+            Rectangle {
+                visible: root.page === ""
+                width: parent.width; height: 112; radius: 26; color: "white"
+                Label { x: 28; anchors.verticalCenter: parent.verticalCenter; text: root.homePage === 0 ? "스트림덱" : "스마트홈"; font.bold: true; font.pixelSize: 48 }
+            }
+            Label { visible: root.page !== ""; text: root.page; font.bold: true; font.pixelSize: 52; bottomPadding: 24 }
+
             RowButton { visible: root.page !== ""; label: "뒤로"; onActivated: root.navigate(root.page === "설정" ? "" : "설정") }
             Label {
                 visible: root.page === "PC 연결"
@@ -203,6 +223,7 @@ Window {
             Label { id: noticeText; anchors.centerIn: parent; text: root.volumeNotice; color: "white"; font.pixelSize: 22 }
         }
         Label {
+            visible: root.homePage === 0
             anchors.left: rail.left
             text: "마스터 볼륨"
             font.pixelSize: 22
@@ -210,6 +231,7 @@ Window {
         }
         Rectangle {
             id: muteKey
+            visible: root.homePage === 0
             y: 34; width: 56; height: 56; radius: 17
             color: "#e8edf3"
             Accessible.role: Accessible.Button
@@ -233,6 +255,7 @@ Window {
         }
         Item {
             id: rail
+            visible: root.homePage === 0
             anchors { left: muteKey.right; leftMargin: 20; right: pageDot.left; rightMargin: 36 }
             y: 34; height: 56
             Repeater {
@@ -251,12 +274,32 @@ Window {
                 }
             }
         }
-        Rectangle {
+        Row {
             id: pageDot
-            anchors.right: parent.right; anchors.rightMargin: 4
-            y: 57; width: 10; height: 10; radius: 5; color: "#53647a"
-            Accessible.name: "1페이지 중 1페이지"
+            anchors.right: parent.right
+            y: 38; spacing: 0
+            Repeater {
+                model: ["스트림덱", "스마트홈"]
+                delegate: Item {
+                    required property int index
+                    required property string modelData
+                    width: 44; height: 48
+                    Accessible.role: Accessible.Button
+                    Accessible.name: modelData
+                    Accessible.onPressAction: root.homePage = index
+                    TapHandler { onTapped: root.homePage = index }
+                    Rectangle { anchors.centerIn: parent; width: 10; height: 10; radius: 5; color: root.homePage === index ? "#3182f6" : "#b8c3d0" }
+                }
+            }
         }
     }
-
+    Rectangle {
+        anchors.fill: parent; z: 20; visible: root.saver; color: "#0a0a0b"
+        Label {
+            x: 48 + (root.clockSlot % 3) * (parent.width - width - 96) / 2
+            y: 70 + Math.floor(root.clockSlot / 3) * (parent.height - height - 140) / 2
+            text: Qt.formatTime(root.clock, "hh:mm"); font.pixelSize: 78; color: "#8b95a1"
+        }
+        TapHandler { onTapped: { root.saver = false; offlineDelay.restart() } }
+    }
 }
