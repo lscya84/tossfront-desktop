@@ -8,9 +8,13 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 SOCKET = Path.home() / ".local/state/tossfront-hub/runtime/tossfront-hub.sock"
+DECK_FILE = Path.home() / ".local/state/toss-debian-launcher/deck.json"
 ADDRESS = ("127.0.0.1", 47821)
 state = {"event": "", "candidate": None}
 lock = threading.Lock()
+volumes = {}
+metric_history = {}
+updater = {"current": None, "latest": None, "status": "idle"}
 
 def wire():
     s = socket.socket(socket.AF_UNIX)
@@ -20,6 +24,11 @@ def wire():
 def watch():
     while True:
         try:
+            info = request({"op":"info"}, "info")
+            with lock:
+                version = info.get("version")
+                if version != updater["current"]:
+                    updater.update(current=version, latest=None, status="idle")
             with wire() as s, s.makefile("rb") as stream:
                 for line in stream:
                     event = json.loads(line)
@@ -27,17 +36,41 @@ def watch():
                     with lock:
                         if kind == "pair_code":
                             state["candidate"] = {k:event.get(k) for k in ("name","code")}
+                        elif kind == "update_available":
+                            updater.update(current=event.get("current"), latest=event.get("latest"), status="available")
+                        elif kind == "updating":
+                            updater.update(latest=event.get("version"), status="installing")
+                        elif kind == "update_failed":
+                            updater["status"] = "error"
+                        elif kind == "volume":
+                            level, muted = event.get("level"), event.get("muted")
+                            if type(level) is int and 0 <= level <= 100 and type(muted) is bool:
+                                volumes[event["fingerprint"]] = {"level": level, "muted": muted}
+                        elif kind == "metrics":
+                            m = event.get("metrics", {})
+                            def percent(value):
+                                return min(100, max(0, value)) if type(value) in (int, float) else None
+                            used, total = m.get("ram_used"), m.get("ram_total")
+                            ram = percent(100 * used / total) if type(used) is int and type(total) is int and total > 0 else None
+                            samples = metric_history.setdefault(event["fingerprint"], [])
+                            samples.append({"cpu": percent(m.get("cpu")), "gpu": percent(m.get("gpu")), "ram": ram})
+                            del samples[:-30]
+                        elif kind == "disconnected":
+                            volumes.pop(event.get("fingerprint"), None)
+                            metric_history.pop(event.get("fingerprint"), None)
                         elif kind in ("pair_done","pair_failed"):
                             state.update(event=kind,candidate=None)
         except (OSError, ValueError):
             pass
         with lock:
             state["candidate"] = None
+            volumes.clear()
+            metric_history.clear()
         time.sleep(1)
 
-def request(msg, expected):
+def request(msg, expected, timeout=2):
     with wire() as s, s.makefile("rb") as stream:
-        s.settimeout(2)
+        s.settimeout(timeout)
         s.sendall(json.dumps(msg).encode()+b"\n")
         if not expected:
             return {}
@@ -46,6 +79,71 @@ def request(msg, expected):
             if value.get("event") in (expected,"error"):
                 return value
     raise OSError("hub not responding")
+
+def check_update():
+    try:
+        result = request({"op":"update_check"}, "update", timeout=20)
+        if result.get("event") != "update":
+            raise OSError("Release check failed")
+        with lock:
+            if updater["status"] != "installing":
+                updater.update(current=result["current"], latest=result.get("latest"),
+                               status="available" if result["available"] else "current")
+    except (OSError, ValueError, KeyError):
+        with lock:
+            if updater["status"] != "installing":
+                updater["status"] = "error"
+
+def start_update_check():
+    with lock:
+        if updater["status"] in ("checking", "installing"):
+            return
+        updater["status"] = "checking"
+    threading.Thread(target=check_update,daemon=True).start()
+
+def clean_deck(data):
+    if not isinstance(data, list) or len(data) != 15:
+        raise ValueError("Expected 15 slots")
+    for slot in data:
+        if slot is None:
+            continue
+        if not isinstance(slot, dict) or set(slot) != {"label", "command", "icon"}:
+            raise ValueError("Invalid slot")
+        if any(not isinstance(slot[k], str) or not 1 <= len(slot[k].strip()) <= 48
+               or any(ord(c) < 32 for c in slot[k]) for k in ("label", "command")):
+            raise ValueError("Invalid text")
+        if slot["icon"] not in ("app", "game", "work", "web"):
+            raise ValueError("Invalid icon")
+    return data
+
+def load_deck():
+    try:
+        return clean_deck(json.loads(DECK_FILE.read_text()))
+    except FileNotFoundError:
+        return [None] * 15
+
+def save_deck(data):
+    data = clean_deck(data)
+    DECK_FILE.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    pending = DECK_FILE.with_suffix(".pending")
+    pending.write_text(json.dumps(data, ensure_ascii=False))
+    pending.replace(DECK_FILE)
+
+def run_named(target, name):
+    with wire() as s, s.makefile("rb") as stream:
+        s.settimeout(4)
+        action = {"op":"command", "target":target, "action":{"kind":"run", "name":name}}
+        s.sendall(json.dumps(action).encode() + b"\n")
+        command_id = None
+        for line in stream:
+            event = json.loads(line)
+            if event.get("event") == "sent":
+                command_id = event["id"]
+            elif event.get("event") == "error":
+                return False
+            elif event.get("event") == "result" and event.get("id") == command_id:
+                return event.get("ok") is True
+    return False
 
 def external_mouse():
     for entry in Path("/sys/class/input").glob("event*"):
@@ -81,15 +179,25 @@ class Handler(BaseHTTPRequestHandler):
             value = request({"op":"list"},"paired")
             with lock:
                 value.update(state)
+                value["update"] = dict(updater)
+                devices = value.get("connected", [])
+                value["volume"] = volumes.get(devices[0]) if len(devices) == 1 else None
+                value["metrics"] = list(metric_history.get(devices[0], ())) if len(devices) == 1 else []
+            value["deck"] = load_deck()
+            value["wifi"] = any((d / "carrier").read_text().strip() == "1" for d in Path("/sys/class/net").glob("wl*") if (d / "operstate").read_text().strip() == "up")
+            value["bluetooth"] = any(Path("/sys/class/bluetooth").glob("hci*"))
             value["external_mouse"] = external_mouse()
             self.respond(200,value)
         except (OSError, ValueError):
             self.respond(503,{})
 
     def do_POST(self):
-        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume"):
+        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check"):
             return self.respond(403,{})
         try:
+            if self.path == "/update-check":
+                start_update_check()
+                return self.respond(202, {})
             if self.path == "/open":
                 with lock:
                     state.update(event="",candidate=None)
@@ -98,17 +206,43 @@ class Handler(BaseHTTPRequestHandler):
                 result=request({"op":"pair_close"},None)
                 with lock:
                     state.update(event="",candidate=None)
+            elif self.path in ("/deck", "/deck-run"):
+                size = int(self.headers.get("Content-Length","0"))
+                if not 1 <= size <= 32768:
+                    return self.respond(400,{})
+                data = json.loads(self.rfile.read(size))
+                if self.path == "/deck":
+                    try:
+                        save_deck(data)
+                    except ValueError:
+                        return self.respond(400,{})
+                    return self.respond(200,{"deck":data})
+                if not isinstance(data, dict) or type(data.get("index")) is not int or not 0 <= data["index"] < 15:
+                    return self.respond(400,{})
+                slot = load_deck()[data["index"]]
+                devices = request({"op":"list"},"paired").get("connected",[])
+                if slot is None or len(devices) != 1:
+                    return self.respond(409,{})
+                ok = run_named(devices[0], slot["command"])
+                return self.respond(200 if ok else 422,{"ok":ok})
             elif self.path == "/volume":
                 size = int(self.headers.get("Content-Length","0"))
                 if not 1 <= size <= 128:
                     return self.respond(400,{})
-                step = json.loads(self.rfile.read(size)).get("step")
-                if step not in ("up","down","mute"):
+                data = json.loads(self.rfile.read(size))
+                if not isinstance(data, dict):
+                    return self.respond(400,{})
+                level, muted = data.get("level"), data.get("muted")
+                if set(data) == {"level"} and type(level) is int and 0 <= level <= 100:
+                    action = {"kind":"set_volume","level":level}
+                elif set(data) == {"muted"} and type(muted) is bool:
+                    action = {"kind":"set_mute","muted":muted}
+                else:
                     return self.respond(400,{})
                 devices = request({"op":"list"},"paired").get("connected",[])
                 if len(devices) != 1:
                     return self.respond(409,{})
-                result = request({"op":"command","target":devices[0],"action":{"kind":"volume","step":step}},"sent")
+                result = request({"op":"command","target":devices[0],"action":action},"sent")
                 return self.respond(200 if result.get("event")=="sent" else 503,result)
             else:
                 size=int(self.headers.get("Content-Length","0"))
