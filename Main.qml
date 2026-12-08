@@ -16,6 +16,8 @@ Window {
     property date clock: new Date()
     Timer { interval: 1000; repeat: true; running: true; onTriggered: root.clock = new Date() }
     property var hub: ({connected: [], items: []})
+    HoverHandler { cursorShape: root.hub.external_mouse ? Qt.ArrowCursor : Qt.BlankCursor }
+    property string volumeNotice: ""
     property bool hubReady: false
     property double pairUntil: 0
     property bool pairing: Date.now() < pairUntil && clock.getTime() < pairUntil
@@ -27,6 +29,8 @@ Window {
                 root.hubReady = req.status === 200
                 root.hub = root.hubReady ? JSON.parse(req.responseText) : ({connected: [], items: []})
                 if (root.hub.event === "pair_done" || root.hub.event === "pair_failed") root.pairUntil = 0
+            } else if (path === "/volume") {
+                root.volumeNotice = req.status === 200 ? "PC에 요청했어요" : "PC 연결을 확인해 주세요"
             } else if (path === "/open" && req.status === 200) {
                 const reply = JSON.parse(req.responseText)
                 if (reply.seconds) root.pairUntil = Date.now() + reply.seconds * 1000
@@ -182,26 +186,22 @@ Window {
         visible: root.page === ""
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 48 }
         height: 90
-        property real level: 0.62
-        property bool muted: false
         Label {
             anchors.left: rail.left
-            text: "마스터 볼륨"
+            text: root.volumeNotice || "마스터 볼륨"
             font.pixelSize: 22
             font.bold: true
         }
         Rectangle {
             id: muteKey
             y: 34; width: 56; height: 56; radius: 17
-            color: footer.muted ? "#d9e9ff" : "#e8edf3"
+            color: "#e8edf3"
             Accessible.role: Accessible.Button
-            Accessible.name: footer.muted ? "음소거 해제" : "음소거"
-            Accessible.onPressAction: footer.muted = !footer.muted
-            TapHandler { onTapped: footer.muted = !footer.muted }
+            Accessible.name: "음소거 전환"
+            Accessible.onPressAction: root.hubCall("/volume", {step: "mute"})
+            TapHandler { onTapped: root.hubCall("/volume", {step: "mute"}) }
             Canvas {
                 anchors.centerIn: parent; width: 30; height: 30
-                property bool muted: footer.muted
-                onMutedChanged: requestPaint()
                 onPaint: {
                     const c = getContext("2d")
                     c.clearRect(0, 0, width, height)
@@ -210,12 +210,7 @@ Window {
                     c.beginPath()
                     c.moveTo(3, 11); c.lineTo(8, 11); c.lineTo(15, 5)
                     c.lineTo(15, 25); c.lineTo(8, 19); c.lineTo(3, 19); c.closePath()
-                    if (muted) {
-                        c.moveTo(20, 11); c.lineTo(27, 19)
-                        c.moveTo(27, 11); c.lineTo(20, 19)
-                    } else {
-                        c.moveTo(21, 8); c.quadraticCurveTo(29, 15, 21, 22)
-                    }
+                    c.moveTo(21, 8); c.quadraticCurveTo(29, 15, 21, 22)
                     c.stroke()
                 }
             }
@@ -224,16 +219,20 @@ Window {
             id: rail
             anchors { left: muteKey.right; leftMargin: 20; right: pageDot.left; rightMargin: 36 }
             y: 34; height: 56
-            Rectangle {
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width; height: 6; radius: 3; color: "#d3dae4"
-                Rectangle { width: parent.width * footer.level; height: parent.height; radius: 3; color: footer.muted ? "#a7b3c2" : "#3182f6" }
-            }
-            Rectangle { x: rail.width * footer.level - width / 2; anchors.verticalCenter: parent.verticalCenter; width: 22; height: 22; radius: 11; color: footer.muted ? "#a7b3c2" : "#3182f6" }
-            MouseArea {
-                anchors.fill: parent
-                onPressed: (mouse) => footer.level = Math.max(0, Math.min(1, mouse.x / width))
-                onPositionChanged: (mouse) => { if (pressed) footer.level = Math.max(0, Math.min(1, mouse.x / width)) }
+            Repeater {
+                model: ["down", "up"]
+                delegate: Rectangle {
+                    required property int index
+                    required property string modelData
+                    x: index * rail.width / 2 + index * 4
+                    width: rail.width / 2 - 4; height: rail.height; radius: 17
+                    color: "#e8edf3"
+                    Accessible.role: Accessible.Button
+                    Accessible.name: index ? "볼륨 높이기" : "볼륨 낮추기"
+                    Accessible.onPressAction: root.hubCall("/volume", {step: modelData})
+                    Label { anchors.centerIn: parent; text: parent.index ? "+" : "−"; color: "#2575e7"; font.pixelSize: 32 }
+                    TapHandler { onTapped: root.hubCall("/volume", {step: modelData}) }
+                }
             }
         }
         Rectangle {

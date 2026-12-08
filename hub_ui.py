@@ -1,6 +1,7 @@
 """Loopback-only UI adapter for the new hub's local control socket."""
 import json
 import socket
+import subprocess
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -46,6 +47,19 @@ def request(msg, expected):
                 return value
     raise OSError("hub not responding")
 
+def external_mouse():
+    for entry in Path("/sys/class/input").glob("event*"):
+        try:
+            props = subprocess.check_output(["udevadm","info","-q","property","-p",str(entry)], timeout=1, stderr=subprocess.DEVNULL).decode().splitlines()
+            path = str(entry.resolve())
+            if "ID_INPUT_MOUSE=1" in props and "ID_INPUT_TOUCHSCREEN=1" not in props and (
+                "ID_BUS=usb" in props or "ID_BUS=bluetooth" in props or "/bluetooth/" in path or "/0005:" in path
+            ):
+                return True
+        except (OSError, subprocess.SubprocessError):
+            continue
+    return False
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -67,12 +81,13 @@ class Handler(BaseHTTPRequestHandler):
             value = request({"op":"list"},"paired")
             with lock:
                 value.update(state)
+            value["external_mouse"] = external_mouse()
             self.respond(200,value)
         except (OSError, ValueError):
             self.respond(503,{})
 
     def do_POST(self):
-        if not self.allowed() or self.path not in ("/open","/close","/decide"):
+        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume"):
             return self.respond(403,{})
         try:
             if self.path == "/open":
@@ -83,6 +98,18 @@ class Handler(BaseHTTPRequestHandler):
                 result=request({"op":"pair_close"},None)
                 with lock:
                     state.update(event="",candidate=None)
+            elif self.path == "/volume":
+                size = int(self.headers.get("Content-Length","0"))
+                if not 1 <= size <= 128:
+                    return self.respond(400,{})
+                step = json.loads(self.rfile.read(size)).get("step")
+                if step not in ("up","down","mute"):
+                    return self.respond(400,{})
+                devices = request({"op":"list"},"paired").get("connected",[])
+                if len(devices) != 1:
+                    return self.respond(409,{})
+                result = request({"op":"command","target":devices[0],"action":{"kind":"volume","step":step}},"sent")
+                return self.respond(200 if result.get("event")=="sent" else 503,result)
             else:
                 size=int(self.headers.get("Content-Length","0"))
                 if not 1<=size<=256:
