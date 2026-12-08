@@ -24,6 +24,9 @@ pub struct Agent {
     config: ConfigStore,
     identity: Identity,
     paths: Paths,
+    /// 시작할 때의 런타임. UI 스레드에서 불려도 여기서 작업을 돌린다.
+    /// Runtime captured at start, so calls from UI threads can still spawn work.
+    rt: tokio::runtime::Handle,
 }
 
 /// 진행 중인 페어링 / Pairing in progress.
@@ -46,8 +49,9 @@ impl Agent {
         let config = ConfigStore::new(paths.config_file());
         let (st_tx, st_rx) = watch::channel(Status::default());
         let (ctl_tx, ctl_rx) = mpsc::unbounded_channel();
-        tokio::spawn(client::run(Ctx { config: config.clone(), identity: identity.clone() }, ctl_rx, st_tx));
-        Ok(Self { ctl: ctl_tx, status: st_rx, config, identity, paths })
+        let rt = tokio::runtime::Handle::current();
+        rt.spawn(client::run(Ctx { config: config.clone(), identity: identity.clone() }, ctl_rx, st_tx));
+        Ok(Self { ctl: ctl_tx, status: st_rx, config, identity, paths, rt })
     }
 
     pub fn status(&self) -> watch::Receiver<Status> {
@@ -86,7 +90,7 @@ impl Agent {
         let config = self.config.clone();
         let ctl = self.ctl.clone();
         let addr = addr.to_string();
-        tokio::spawn(async move {
+        self.rt.spawn(async move {
             match client::pair(identity, config, addr, &ev_tx, ok_rx).await {
                 Ok(hub_name) => {
                     let _ = ctl.send(Control::Reload);
@@ -105,5 +109,31 @@ impl Agent {
         self.config.update(|c| c.hub = None)?;
         self.reload();
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// UI 스레드처럼 런타임 밖에서 페어링을 불러도 죽지 않아야 한다
+    /// Pairing called from outside the runtime (like a UI thread) must not panic.
+    #[test]
+    fn pair_from_plain_thread() {
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let id = Identity::generate().unwrap();
+        let agent = rt.block_on(async { Agent::start_with(Paths::under(dir.path().to_path_buf()), id).unwrap() });
+        let mut p = std::thread::spawn(move || agent.pair("127.0.0.1:1")).join().unwrap();
+        let failed = rt.block_on(async {
+            loop {
+                match p.events.recv().await {
+                    Some(PairEvent::Failed { .. }) => return true,
+                    Some(_) => continue,
+                    None => return false,
+                }
+            }
+        });
+        assert!(failed);
     }
 }

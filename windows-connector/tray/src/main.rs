@@ -310,6 +310,15 @@ fn init_logging(paths: &Paths) -> Option<tracing_appender::non_blocking::WorkerG
 fn main() {
     let paths = Paths::default_for_user().expect("설정 폴더 / config dir");
     let _log_guard = init_logging(&paths);
+    // 갑자기 꺼지면 이유를 crash.log 에 남긴다 / Record the reason for any crash in crash.log.
+    let crash_file = paths.log_dir.join("crash.log");
+    std::panic::set_hook(Box::new(move |info| {
+        use std::io::Write;
+        let msg = format!("{:?} {info}\n", std::time::SystemTime::now());
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&crash_file) {
+            let _ = f.write_all(msg.as_bytes());
+        }
+    }));
     let log_dir = paths.log_dir.clone();
 
     let app = tauri::Builder::default()
