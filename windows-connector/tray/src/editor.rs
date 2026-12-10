@@ -43,12 +43,16 @@ pub struct DeckData {
     layout: DeckLayout,
     images: Vec<String>,
     commands: Vec<CommandEntry>,
+    presentmon_path: Option<std::path::PathBuf>,
 }
 
 #[tauri::command]
 pub async fn deck_load(state: State<'_, AppState>) -> Result<DeckData, String> {
     match state.agent.request(HubRequest::GetDeck).await.map_err(|e| e.to_string())? {
-        HubReply::Deck { layout, images } => Ok(DeckData { layout, images, commands: state.agent.config().load().commands }),
+        HubReply::Deck { layout, images } => {
+            let cfg = state.agent.config().load();
+            Ok(DeckData { layout, images, commands: cfg.commands, presentmon_path: cfg.presentmon_path })
+        }
         other => Err(format!("예상 못한 응답 / unexpected: {other:?}")),
     }
 }
@@ -79,8 +83,21 @@ pub struct ProgramIn {
 /// 없는 이미지 올리기 → 배치 저장 → 실행 허용 목록 맞추기
 /// Upload missing images → save layout → sync the allow-list.
 #[tauri::command]
-pub async fn deck_save(state: State<'_, AppState>, layout: DeckLayout, images: Vec<ImageIn>, programs: Vec<ProgramIn>) -> Result<(), String> {
+pub async fn deck_save(
+    state: State<'_, AppState>,
+    layout: DeckLayout,
+    images: Vec<ImageIn>,
+    programs: Vec<ProgramIn>,
+    presentmon_path: Option<String>,
+) -> Result<(), String> {
     layout.validate()?;
+    let presentmon_path =
+        presentmon_path.map(|path| std::path::PathBuf::from(path.trim().trim_matches('"'))).filter(|path| !path.as_os_str().is_empty());
+    if presentmon_path.as_ref().is_some_and(|path| {
+        !path.is_absolute() || !path.is_file() || !path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+    }) {
+        return Err("PresentMon 실행 파일(.exe)의 전체 경로를 지정해 주세요".into());
+    }
     // PC 실행 버튼은 자기 id만 실행할 수 있다 / A PC run key may only run its own id.
     for k in layout.pages.iter().flat_map(|p| p.keys.iter()) {
         if let KeyAction::Pc { action: Action::Run { name } } = &k.action {
@@ -113,6 +130,21 @@ pub async fn deck_save(state: State<'_, AppState>, layout: DeckLayout, images: V
         .agent
         .config()
         .update(|c| {
+            c.presentmon_path = presentmon_path;
+            c.profile_programs = layout.pages.iter().filter_map(|page| page.program.clone()).collect();
+            c.hotkeys = layout
+                .pages
+                .iter()
+                .filter_map(|page| Some((page.program.as_ref()?, &page.keys)))
+                .flat_map(|(program, keys)| {
+                    keys.iter().filter_map(move |key| match &key.action {
+                        KeyAction::Hotkey { shortcut } => {
+                            Some(toss_agent::config::HotkeyEntry { name: key.id.clone(), program: program.clone(), shortcut: shortcut.clone() })
+                        }
+                        _ => None,
+                    })
+                })
+                .collect();
             c.commands.retain(|e| !e.name.starts_with(KEY_PREFIX));
             for p in programs.iter().filter(|p| run_keys.contains(&p.key.as_str())) {
                 c.commands.push(CommandEntry {

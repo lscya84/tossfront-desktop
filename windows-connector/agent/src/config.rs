@@ -46,11 +46,23 @@ pub struct Config {
     pub temp_ms: u64,
     /// 토스프론트가 실행할 수 있는 프로그램 / Programs the hub may launch.
     pub commands: Vec<CommandEntry>,
+    pub hotkeys: Vec<HotkeyEntry>,
+    pub profile_programs: Vec<String>,
+    pub presentmon_path: Option<PathBuf>,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Self { device_name: default_device_name(), hub: None, metrics_ms: 1000, temp_ms: 2000, commands: Vec::new() }
+        Self {
+            device_name: default_device_name(),
+            hub: None,
+            metrics_ms: 1000,
+            temp_ms: 2000,
+            commands: Vec::new(),
+            hotkeys: Vec::new(),
+            profile_programs: Vec::new(),
+            presentmon_path: None,
+        }
     }
 }
 
@@ -80,6 +92,13 @@ pub struct CommandEntry {
     pub program: String,
     #[serde(default)]
     pub args: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HotkeyEntry {
+    pub name: String,
+    pub program: String,
+    pub shortcut: String,
 }
 
 pub fn default_device_name() -> String {

@@ -28,6 +28,19 @@
         </label>
       </div>
 
+      <div class="card fields">
+        <div class="row">
+          <label for="profiles">앱 프로필</label>
+          <select id="profiles" aria-label="앱 프로필"></select>
+          <button id="profile-add">추가</button>
+        </div>
+        <div class="fields" id="profile-fields" hidden>
+          <label class="row">실행 파일 <input id="profile-program" placeholder="예: Wow.exe" maxlength="120" spellcheck="false"></label>
+          <button id="profile-remove">이 프로필 삭제</button>
+        </div>
+        <label class="row">FPS <input id="presentmon" placeholder="PresentMon 1.x 실행 파일 경로 (선택)" spellcheck="false"></label>
+      </div>
+
       <div class="card ha" id="ha">
         <span class="ha-title">Home Assistant</span>
         <input id="ha-url" placeholder="http://homeassistant.local:8123" spellcheck="false">
@@ -68,6 +81,7 @@
           <label class="row"><span>동작</span>
             <select id="act">
               <option value="none">없음</option>
+              <option value="hotkey" id="act-hotkey">앱 단축키</option>
               <option value="run">PC 프로그램 실행</option>
               <option value="media">미디어</option>
               <option value="volume">볼륨</option>
@@ -76,6 +90,9 @@
               <option value="ha">스마트홈</option>
             </select>
           </label>
+          <div id="f-hotkey" class="fields" hidden>
+            <label class="row">키 조합 <input id="shortcut" placeholder="예: C 또는 Ctrl+Shift+F1" maxlength="40" spellcheck="false"></label>
+          </div>
           <div id="f-run" class="fields" hidden>
             <div class="row"><input id="prog" placeholder="프로그램 경로" spellcheck="false"><button id="browse">찾아보기</button></div>
             <input id="args" placeholder="실행 인자 (선택)" spellcheck="false">

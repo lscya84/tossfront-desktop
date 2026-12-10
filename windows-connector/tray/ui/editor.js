@@ -89,6 +89,8 @@ async function load() {
   try {
     const d = await invoke("deck_load");
     layout = d.layout;
+    if (!page()) pageId = "deck";
+    $("presentmon").value = d.presentmon_path || "";
     hubImages = new Set(d.images);
     progs = {};
     for (const c of d.commands) if (c.name.startsWith("k-")) progs[c.name] = { program: c.program, args: c.args || [] };
@@ -108,10 +110,50 @@ function renderAll() {
   for (const b of $("tabs").children) b.classList.toggle("on", b.dataset.page === pageId);
   $("ha").hidden = pageId !== "home";
   const p = page();
+  renderProfiles();
+  $("profile-fields").hidden = p.program === undefined;
+  $("profile-program").value = p.program || "";
+  $("act-hotkey").disabled = p.program === undefined;
   $("cols").value = p.columns;
   $("rows").value = p.rows;
   renderGrid();
 }
+
+function renderProfiles() {
+  $("profiles").replaceChildren(
+    new Option("앱 선택", ""),
+    ...layout.pages.filter((p) => p.program !== undefined).map((p) => new Option(p.program || "새 앱", p.id)),
+  );
+  $("profiles").value = page().program === undefined ? "" : pageId;
+}
+
+function choosePage(id) {
+  pageId = id;
+  selectKey(null);
+  renderAll();
+}
+
+$("profiles").onchange = () => choosePage($("profiles").value || "deck");
+$("profile-add").onclick = () => {
+  if (!layout) return;
+  const id = newId();
+  layout.pages.push({ id, name: "앱 프로필", program: "", columns: 4, rows: 3, keys: [] });
+  choosePage(id);
+  markDirty();
+  $("profile-program").focus();
+};
+$("profile-program").oninput = () => {
+  page().program = $("profile-program").value.trim();
+  renderProfiles();
+  markDirty();
+};
+$("profile-remove").onclick = () => {
+  if (!page() || page().program === undefined) return;
+  layout.pages = layout.pages.filter((p) => p.id !== pageId);
+  choosePage("deck");
+  markDirty();
+};
+$("presentmon").oninput = () => { if (layout) markDirty(); };
 
 function fitGrid() {
   const p = page();
@@ -273,7 +315,7 @@ function renderSwatches() {
 
 function actionKind(a) {
   if (!a || a.type === "none") return "none";
-  if (a.type === "ha") return "ha";
+  if (a.type === "ha" || a.type === "hotkey") return a.type;
   const k = a.action.kind;
   return { run: "run", media_key: "media", volume: "volume", sleep: "sleep", lock: "lock" }[k] || "none";
 }
@@ -282,12 +324,13 @@ function renderAction() {
   const key = sel();
   const kind = actionKind(key.action);
   $("act").value = kind;
-  for (const f of ["run", "media", "volume", "ha"]) $("f-" + f).hidden = kind !== f;
+  for (const f of ["run", "media", "volume", "ha", "hotkey"]) $("f-" + f).hidden = kind !== f;
   if (kind === "run") {
     const p = progs[key.id] || { program: "", args: [] };
     $("prog").value = p.program;
     $("args").value = (p.args || []).map((a) => (/\s/.test(a) ? `"${a}"` : a)).join(" ");
   }
+  if (kind === "hotkey") $("shortcut").value = key.action.shortcut;
   if (kind === "media") setSeg("media", key.action.action.key);
   if (kind === "volume") setSeg("volume", key.action.action.step);
   if (kind === "ha") renderHaFields();
@@ -298,6 +341,7 @@ function setAction(kind) {
   const pc = (action) => ({ type: "pc", action });
   key.action = {
     none: { type: "none" },
+    hotkey: { type: "hotkey", shortcut: "" },
     run: pc({ kind: "run", name: key.id }),
     media: pc({ kind: "media_key", key: "play_pause" }),
     volume: pc({ kind: "volume", step: "up" }),
@@ -583,12 +627,14 @@ $("del").onclick = () => {
   markDirty();
   selectKey(null);
 };
+$("shortcut").oninput = () => {
+  const key = sel();
+  if (key?.action.type !== "hotkey") return;
+  key.action.shortcut = $("shortcut").value.trim();
+  markDirty();
+};
 for (const b of $("tabs").children)
-  b.onclick = () => {
-    pageId = b.dataset.page;
-    selectKey(null);
-    renderAll();
-  };
+  b.onclick = () => { if (layout) choosePage(b.dataset.page); };
 for (const id of ["cols", "rows"]) {
   $(id).replaceChildren(
     ...[2, 3, 4, 5, 6].map((n) => {
@@ -622,7 +668,7 @@ $("save").onclick = async () => {
           const prog = progs[k.id] || { program: "", args: [] };
           programs.push({ key: k.id, label: k.label || "버튼", program: prog.program, args: prog.args || [] });
         }
-    await invoke("deck_save", { layout, images, programs });
+    await invoke("deck_save", { layout, images, programs, presentmonPath: $("presentmon").value.trim() });
     for (const s of needed) hubImages.add(s);
     dirty = false;
     say("저장했어요");

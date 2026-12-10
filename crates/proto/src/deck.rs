@@ -24,8 +24,8 @@ impl Default for DeckLayout {
         Self {
             version: 1,
             pages: vec![
-                DeckPage { id: "deck".into(), name: "스트림덱".into(), columns: 4, rows: 3, keys: vec![] },
-                DeckPage { id: "home".into(), name: "스마트홈".into(), columns: 3, rows: 3, keys: vec![] },
+                DeckPage { id: "deck".into(), name: "스트림덱".into(), program: None, columns: 4, rows: 3, keys: vec![] },
+                DeckPage { id: "home".into(), name: "스마트홈".into(), program: None, columns: 3, rows: 3, keys: vec![] },
             ],
         }
     }
@@ -35,6 +35,8 @@ impl Default for DeckLayout {
 pub struct DeckPage {
     pub id: String,
     pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub program: Option<String>,
     pub columns: u8,
     pub rows: u8,
     #[serde(default)]
@@ -84,6 +86,9 @@ pub enum KeyAction {
     Pc {
         action: Action,
     },
+    Hotkey {
+        shortcut: String,
+    },
     Ha {
         domain: String,
         service: String,
@@ -91,11 +96,61 @@ pub enum KeyAction {
     },
 }
 
+/// A process image basename, not a path.
+pub fn valid_program(s: &str) -> bool {
+    s.len() <= 120
+        && s.len() > 4
+        && s.to_ascii_lowercase().ends_with(".exe")
+        && !s.contains(['/', '\\', ':'])
+        && !s.chars().any(char::is_control)
+        && s.trim() == s
+}
+
+/// One chord only; no sequences, macros, or Windows system key.
+pub fn shortcut_keys(s: &str) -> Option<Vec<u16>> {
+    let mut parts = s.split('+').peekable();
+    let mut keys = Vec::with_capacity(4);
+    while let Some(part) = parts.next() {
+        let part = part.trim().to_ascii_uppercase();
+        let vk = if parts.peek().is_some() {
+            match part.as_str() {
+                "CTRL" => 0x11,
+                "SHIFT" => 0x10,
+                "ALT" => 0x12,
+                _ => return None,
+            }
+        } else if part.len() == 1 && part.as_bytes()[0].is_ascii_alphanumeric() {
+            part.as_bytes()[0] as u16
+        } else {
+            let n: u16 = part.strip_prefix('F')?.parse().ok()?;
+            if !(1..=12).contains(&n) {
+                return None;
+            }
+            0x6F + n
+        };
+        if keys.contains(&vk) {
+            return None;
+        }
+        keys.push(vk);
+    }
+    Some(keys)
+}
+
 impl DeckLayout {
     /// 저장 전 검사 / Validate before saving.
     pub fn validate(&self) -> Result<(), String> {
         let mut ids = std::collections::HashSet::new();
+        let mut pages = std::collections::HashSet::new();
+        let mut programs = std::collections::HashSet::new();
         for p in &self.pages {
+            if !pages.insert(&p.id) || matches!(p.id.as_str(), "deck" | "home") == p.program.is_some() {
+                return Err("덱 프로필 ID 오류 / invalid deck profile ID".into());
+            }
+            if let Some(program) = &p.program {
+                if !valid_program(program) || !programs.insert(program.to_ascii_lowercase()) {
+                    return Err("앱 프로필에 중복 없는 .exe 파일 이름을 입력해 주세요".into());
+                }
+            }
             if !(MIN_GRID..=MAX_GRID).contains(&p.columns) || !(MIN_GRID..=MAX_GRID).contains(&p.rows) {
                 return Err(format!("{}: 배열은 2~6 / grid must be 2-6", p.name));
             }
@@ -114,6 +169,11 @@ impl DeckLayout {
                 for sha in k.image.iter().chain(k.source.iter()) {
                     if !is_sha(sha) {
                         return Err("이미지 이름 오류 / bad image name".into());
+                    }
+                }
+                if let KeyAction::Hotkey { shortcut } = &k.action {
+                    if p.program.is_none() || shortcut.len() > 40 || shortcut_keys(shortcut).is_none() {
+                        return Err(format!("{}: 앱 프로필에서 C 또는 Ctrl+Shift+F1 형식의 단축키를 지정해 주세요", k.label));
                     }
                 }
                 if let KeyAction::Ha { domain, service, entity_id } = &k.action {
@@ -228,6 +288,29 @@ mod tests {
     #[test]
     fn default_layout_is_valid() {
         DeckLayout::default().validate().unwrap();
+    }
+
+    #[test]
+    fn validates_foreground_profiles_and_single_chords() {
+        assert_eq!(shortcut_keys("Ctrl+Shift+F1"), Some(vec![0x11, 0x10, 0x70]));
+        for chord in ["", "Ctrl+Ctrl+C", "Win+R", "C+D", "C, D", "F13"] {
+            assert!(shortcut_keys(chord).is_none(), "{chord}");
+        }
+        let mut layout = DeckLayout::default();
+        let mut page = layout.pages[0].clone();
+        page.id = "wow".into();
+        page.program = Some("Wow.exe".into());
+        page.keys.push(serde_json::from_str(r#"{"id":"k-wow","slot":0,"action":{"type":"hotkey","shortcut":"C"}}"#).unwrap());
+        layout.pages.push(page.clone());
+        assert!(layout.validate().is_ok());
+        page.id = "duplicate".into();
+        page.program = Some("wow.EXE".into());
+        page.keys.clear();
+        layout.pages.push(page);
+        assert!(layout.validate().is_err());
+        layout.pages.pop();
+        layout.pages[2].program = Some(r"C:\Game\Wow.exe".into());
+        assert!(layout.validate().is_err());
     }
 
     #[test]

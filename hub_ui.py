@@ -62,7 +62,14 @@ def watch():
                             used, total = m.get("ram_used"), m.get("ram_total")
                             ram = percent(100 * used / total) if type(used) is int and type(total) is int and total > 0 else None
                             samples = metric_history.setdefault(event["fingerprint"], [])
-                            samples.append({"cpu": percent(m.get("cpu")), "gpu": percent(m.get("gpu")), "ram": ram})
+                            fps = m.get("fps")
+                            foreground = m.get("foreground")
+                            if samples and samples[-1].get("foreground") != foreground:
+                                for sample in samples:
+                                    sample["fps"] = None
+                            samples.append({"cpu": percent(m.get("cpu")), "gpu": percent(m.get("gpu")), "ram": ram,
+                                            "fps": fps if type(fps) in (int, float) and 0 < fps < float("inf") else None,
+                                            "foreground": foreground if isinstance(foreground, str) else None})
                             del samples[:-30]
                         elif kind == "disconnected":
                             volumes.pop(event.get("fingerprint"), None)

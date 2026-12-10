@@ -197,6 +197,8 @@ async fn session(
 
     // NVML 초기화는 비싸므로 화면이 켜져 있을 때만 유지 / Keep NVML only while the hub is active.
     let mut collector: Option<Collector> = None;
+    #[cfg(windows)]
+    let mut fps = crate::fps::Sampler::default();
     let mut metrics_iv = interval(Duration::from_millis(cfg.metrics_ms));
     metrics_iv.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut media_iv = interval(Duration::from_secs(1));
@@ -224,10 +226,10 @@ async fn session(
                     None => return Ok(()),
                     Some(Down::Command { id, action }) => {
                         // 편집기가 바꾼 허용 목록을 바로 반영 / Pick up allow-list edits immediately.
-                        let allowed = ctx.config.load().commands;
+                        let allowed = ctx.config.load();
                         let tx2 = res_tx.clone();
                         tokio::task::spawn_blocking(move || {
-                            let r = actions::execute(&action, &allowed);
+                            let r = actions::execute(&action, &allowed.commands, &allowed.hotkeys);
                             if let Err(e) = &r {
                                 tracing::warn!("명령 실패 / command failed: {e:#}");
                             }
@@ -242,6 +244,8 @@ async fn session(
                             last_volume = None;
                         } else {
                             collector = None;
+                            #[cfg(windows)]
+                            fps.stop();
                         }
                         status.send_modify(|s| s.active = a);
                     }
@@ -262,6 +266,18 @@ async fn session(
             _ = metrics_iv.tick(), if active => {
                 let c = collector.get_or_insert_with(|| Collector::new(cfg.temp_ms));
                 let m = c.sample();
+                #[cfg(windows)]
+                let m = {
+                    let mut m = m;
+                    let local = ctx.config.load();
+                    let foreground = crate::foreground::current();
+                    let target = foreground.as_ref()
+                        .filter(|app| local.profile_programs.iter().any(|p| p.eq_ignore_ascii_case(&app.program)))
+                        .and_then(|app| Some((app.pid, local.presentmon_path?)));
+                    m.fps = fps.sample(target).await;
+                    m.foreground = foreground.map(|app| app.program);
+                    m
+                };
                 wire::send(&mut tx, &Up::Metrics(m.clone())).await?;
                 status.send_modify(|s| s.metrics = Some(m));
             }

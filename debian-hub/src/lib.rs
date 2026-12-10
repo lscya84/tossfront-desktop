@@ -273,6 +273,26 @@ impl Hub {
         let action = self.deck().find(page, key).map(|k| k.action.clone()).ok_or_else(|| anyhow!("버튼 없음 / no such key"))?;
         match action {
             KeyAction::None => Ok(()),
+            KeyAction::Hotkey { .. } => {
+                let pcs = self.connected();
+                let [(fingerprint, _)] = pcs.as_slice() else { bail!("PC 한 대만 연결해 주세요 / connect exactly one PC") };
+                let mut events = self.shared.events.subscribe();
+                let id = self.send_command(Action::Hotkey { name: key.into() }, Some(fingerprint))?;
+                timeout(Duration::from_secs(2), async {
+                    loop {
+                        if let Event::Result { fingerprint: fp, id: result_id, ok, error } = events.recv().await? {
+                            if &fp == fingerprint && result_id == id {
+                                if ok {
+                                    return Ok(());
+                                }
+                                bail!("{}", error.unwrap_or_else(|| "단축키를 실행하지 못했어요".into()));
+                            }
+                        }
+                    }
+                })
+                .await
+                .context("단축키 응답 없음 / no hotkey response")?
+            }
             KeyAction::Pc { action } => self.send_command(action, None).map(|_| ()),
             KeyAction::Ha { domain, service, entity_id } => {
                 let cfg = self.shared.ha.lock().unwrap().clone();

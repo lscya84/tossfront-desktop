@@ -132,9 +132,16 @@ Window {
         for (let i = 0; i < hubLayout.pages.length; i++) if (hubLayout.pages[i].id === id) return hubLayout.pages[i]
         return null
     }
-    readonly property var hubDeckPage: hubPage("deck")
+    readonly property var appDeckPage: {
+        const metrics = hub.metrics || []
+        const latest = metrics.length ? metrics[metrics.length - 1] : null
+        const exe = pcConnected && latest ? latest.foreground : null
+        if (!exe || !hubLayout || !hubLayout.pages) return null
+        return hubLayout.pages.find(p => p.program && p.program.toLowerCase() === exe.toLowerCase()) || null
+    }
+    readonly property var hubDeckPage: appDeckPage || hubPage("deck")
     readonly property var hubHomePage: hubPage("home")
-    readonly property bool useHubDeck: !!hubDeckPage && (hub.layout_saved || hubDeckPage.keys.length > 0)
+    readonly property bool useHubDeck: !!appDeckPage || (!!hubDeckPage && (hub.layout_saved || hubDeckPage.keys.length > 0))
     readonly property bool useHubHome: !!hubHomePage && (hub.layout_saved || hubHomePage.keys.length > 0)
     property string pressedKey: ""
     Timer { id: pressedReset; interval: 180; onTriggered: root.pressedKey = "" }
@@ -142,13 +149,14 @@ Window {
     function haOn(state) { return ["on", "open", "playing", "unlocked", "heat", "cool", "heat_cool", "auto", "cleaning"].indexOf(state) >= 0 }
     function pressHubKey(pageId, key) {
         const ha = key.action && key.action.type === "ha"
-        if (key.action && key.action.type === "pc" && !pcConnected) { notify("PC 연결을 확인해 주세요"); return }
+        const hotkey = key.action && key.action.type === "hotkey"
+        if (key.action && (key.action.type === "pc" || key.action.type === "hotkey") && !pcConnected) { notify("PC 연결을 확인해 주세요"); return }
         pressedKey = key.id
         pressedReset.restart()
         const req = new XMLHttpRequest()
         req.onreadystatechange = function() {
             if (req.readyState === XMLHttpRequest.DONE && req.status !== 200)
-                root.notify(ha ? "스마트홈 기기를 확인해 주세요" : "실행하지 못했어요")
+                root.notify(ha ? "스마트홈 기기를 확인해 주세요" : hotkey ? "지정 앱의 활성 창과 단축키를 확인해 주세요" : "실행하지 못했어요")
         }
         req.open("POST", "http://127.0.0.1:47821/press")
         req.setRequestHeader("X-Toss-Launcher", "hub-ui")
@@ -519,7 +527,7 @@ Window {
                                 readonly property var latest: points.length ? (points[points.length - 1][modelData.key] ?? null) : null
                                 width: (parent.width - 36) / 4; height: 82
                                 Label { text: metric.modelData.title; color: "#4e5968"; font.bold: true; font.pixelSize: 19 }
-                                Label { anchors.right: parent.right; text: metric.latest === null ? "—" : Math.round(metric.latest) + "%"; color: metric.modelData.ink; font.bold: true; font.pixelSize: 19 }
+                                Label { anchors.right: parent.right; text: metric.latest === null ? "—" : Math.round(metric.latest) + (metric.modelData.key === "fps" ? "" : "%"); color: metric.modelData.ink; font.bold: true; font.pixelSize: 19 }
                                 Rectangle {
                                     anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
                                     height: 50; radius: 10; color: "#f6f8fb"
@@ -532,13 +540,17 @@ Window {
                                             c.clearRect(0, 0, width, height)
                                             c.strokeStyle = metric.modelData.ink
                                             c.lineWidth = 2; c.lineCap = "round"; c.lineJoin = "round"
+                                            let scale = 100
+                                            if (metric.modelData.key === "fps") {
+                                                scale = Math.max(1, ...metric.points.map(p => p.fps || 0))
+                                            }
                                             let connected = false
                                             c.beginPath()
                                             for (let i = 0; i < metric.points.length; i++) {
                                                 const n = metric.points[i][metric.modelData.key]
                                                 if (n === null || n === undefined) { connected = false; continue }
                                                 const x = width * (30 - metric.points.length + i) / 29
-                                                const y = height * (1 - n / 100)
+                                                const y = height * (1 - n / scale)
                                                 if (connected) c.lineTo(x, y)
                                                 else c.moveTo(x, y)
                                                 connected = true

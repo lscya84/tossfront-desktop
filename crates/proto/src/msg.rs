@@ -111,6 +111,9 @@ pub enum Action {
     Run {
         name: String,
     },
+    Hotkey {
+        name: String,
+    },
     Sleep,
     Lock,
     /// PC 종료. 0이면 지금, 그 외 n분 뒤(최대 24시간) / Shut down now (0) or in n minutes (max 24 h).
@@ -142,6 +145,8 @@ pub enum VolumeStep {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Metrics {
     pub cpu: Option<f32>,
+    pub foreground: Option<String>,
+    pub fps: Option<f32>,
     pub cpu_temp: Option<f32>,
     pub gpu: Option<f32>,
     pub gpu_temp: Option<f32>,

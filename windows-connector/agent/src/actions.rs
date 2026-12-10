@@ -1,16 +1,20 @@
 //! 토스프론트가 보낸 명령 실행 / Executes hub commands.
-use anyhow::{anyhow, bail, Result};
+use anyhow::{anyhow, bail, Context, Result};
 use toss_proto::msg::{Action, MediaKey, VolumeStep};
 
-use crate::config::CommandEntry;
+use crate::config::{CommandEntry, HotkeyEntry};
 
-pub fn execute(action: &Action, allowed: &[CommandEntry]) -> Result<()> {
+pub fn execute(action: &Action, allowed: &[CommandEntry], hotkeys: &[HotkeyEntry]) -> Result<()> {
     match action {
         Action::MediaKey { key } => platform::media_key(*key),
         Action::Volume { step } => platform::volume(*step),
         Action::SetVolume { level } => crate::volume::set_level(*level),
         Action::SetMute { muted } => crate::volume::set_mute(*muted),
         Action::Run { name } => run(name, allowed),
+        Action::Hotkey { name } => {
+            let entry = hotkeys.iter().find(|entry| &entry.name == name).context("허용되지 않은 단축키 / hotkey not allowed")?;
+            platform::hotkey(entry)
+        }
         Action::Sleep => platform::sleep(),
         Action::Lock => platform::lock(),
         Action::Shutdown { minutes } => shutdown(*minutes),
@@ -66,17 +70,37 @@ mod platform {
         VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
     };
 
-    fn tap(vk: VIRTUAL_KEY) -> Result<()> {
-        let key = |flags: KEYBD_EVENT_FLAGS| INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
-        };
-        let inputs = [key(KEYBD_EVENT_FLAGS(0)), key(KEYEVENTF_KEYUP)];
-        let sent = unsafe { SendInput(&inputs, std::mem::size_of::<INPUT>() as i32) };
+    fn input(vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
+        INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, wScan: 0, dwFlags: flags, time: 0, dwExtraInfo: 0 } } }
+    }
+
+    fn send(inputs: &[INPUT]) -> Result<()> {
+        let sent = unsafe { SendInput(inputs, std::mem::size_of::<INPUT>() as i32) };
         if sent != inputs.len() as u32 {
             bail!("키 입력 실패 / SendInput failed");
         }
         Ok(())
+    }
+
+    fn tap(vk: VIRTUAL_KEY) -> Result<()> {
+        send(&[input(vk, KEYBD_EVENT_FLAGS(0)), input(vk, KEYEVENTF_KEYUP)])
+    }
+
+    pub fn hotkey(entry: &HotkeyEntry) -> Result<()> {
+        let keys = toss_proto::deck::shortcut_keys(&entry.shortcut).context("잘못된 단축키 / invalid hotkey")?;
+        let mut inputs: Vec<_> = keys.iter().map(|&k| input(VIRTUAL_KEY(k), KEYBD_EVENT_FLAGS(0))).collect();
+        inputs.extend(keys.iter().rev().map(|&k| input(VIRTUAL_KEY(k), KEYEVENTF_KEYUP)));
+        use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
+        if keys.iter().copied().chain([0x10, 0x11, 0x12, 0x5B, 0x5C]).any(|k| unsafe { GetAsyncKeyState(i32::from(k)) } < 0) {
+            bail!("키보드의 키를 먼저 놓아 주세요 / release held keys first");
+        }
+        let foreground = crate::foreground::current().context("활성 창 없음 / no foreground window")?;
+        if !foreground.program.eq_ignore_ascii_case(&entry.program)
+            || unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }.0 as isize != foreground.window
+        {
+            bail!("지정한 앱이 활성 창이 아닙니다 / target app is not foreground");
+        }
+        send(&inputs)
     }
 
     pub fn media_key(key: MediaKey) -> Result<()> {
@@ -139,6 +163,9 @@ mod platform {
 mod platform {
     use super::*;
 
+    pub fn hotkey(_: &HotkeyEntry) -> Result<()> {
+        bail!("Windows 전용 / Windows only")
+    }
     pub fn media_key(_: MediaKey) -> Result<()> {
         bail!("Windows 전용 / Windows only")
     }
@@ -164,8 +191,14 @@ mod tests {
     use super::*;
 
     #[test]
+    fn unknown_hotkey_is_rejected_before_platform_input() {
+        let err = execute(&Action::Hotkey { name: "unknown".into() }, &[], &[]).unwrap_err();
+        assert!(err.to_string().contains("hotkey not allowed"));
+    }
+
+    #[test]
     fn unknown_command_is_rejected() {
-        let err = execute(&Action::Run { name: "rm".into() }, &[]).unwrap_err();
+        let err = execute(&Action::Run { name: "rm".into() }, &[], &[]).unwrap_err();
         assert!(err.to_string().contains("not allowed"));
     }
 }
