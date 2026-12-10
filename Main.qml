@@ -197,16 +197,25 @@ Window {
     }
     property int saverDelayMs: 60000
     property bool saver: false
-    property int clockSlot: 0
+    property int clockSlot: 4
     readonly property bool pcConnected: hubReady && hub.connected.length > 0
+    Item {
+        anchors.fill: parent
+        z: 20
+        PointHandler {
+            id: activity
+            enabled: !root.saver
+            acceptedButtons: Qt.AllButtons
+        }
+    }
     Timer {
-        id: offlineDelay
+        id: idleDelay
         interval: root.saverDelayMs
-        running: root.hubReady && !root.pcConnected && root.page === "" && !root.saver
+        running: !root.saver && !activity.active
         onTriggered: root.saver = true
     }
     onPcConnectedChanged: {
-        if (pcConnected) { saver = false; pcOfflineSwitch.stop() }
+        if (pcConnected) pcOfflineSwitch.stop()
         else pcOfflineSwitch.restart()
     }
     Timer {
@@ -230,7 +239,7 @@ Window {
     }
     property int previewSize: 26
     FontLoader { id: face; source: "pretendard_regular.ttf" }
-    Shortcut { sequence: "Escape"; onActivated: { if (root.editSlot >= 0) root.editSlot = -1; else if (root.page) root.navigate("") } }
+    Shortcut { sequence: "Escape"; enabled: !root.saver; onActivated: { if (root.editSlot >= 0) root.editSlot = -1; else if (root.page) root.navigate("") } }
     component StatusIcon: Canvas {
         id: glyph
         property string kind
@@ -915,12 +924,16 @@ Window {
         }
     }
     Rectangle {
-        anchors.fill: parent; z: 20; visible: root.saver; color: "#0a0a0b"
+        anchors.fill: parent; z: 21; visible: root.saver; color: "#000000"
         Label {
             x: 48 + (root.clockSlot % 3) * (parent.width - width - 96) / 2
             y: 70 + Math.floor(root.clockSlot / 3) * (parent.height - height - 140) / 2
             text: Qt.formatTime(root.clock, "hh:mm"); font.pixelSize: 78; color: "#8b95a1"
         }
-        TapHandler { onTapped: { root.saver = false; offlineDelay.restart() } }
+        TapHandler {
+            acceptedButtons: Qt.AllButtons
+            gesturePolicy: TapHandler.ReleaseWithinBounds
+            onPressedChanged: if (!pressed) root.saver = false
+        }
     }
 }
