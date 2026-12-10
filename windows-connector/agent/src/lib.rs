@@ -4,6 +4,8 @@ pub mod actions;
 pub mod client;
 pub mod config;
 mod foreground;
+#[cfg(windows)]
+pub use foreground::running_programs;
 mod fps;
 pub mod media;
 pub mod metrics;

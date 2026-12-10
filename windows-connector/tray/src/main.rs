@@ -413,6 +413,7 @@ fn main() {
             update_install,
             editor::open_editor,
             editor::deck_load,
+            editor::deck_processes,
             editor::deck_image,
             editor::deck_save,
             editor::ha_status,

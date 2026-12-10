@@ -15,6 +15,22 @@
     <button id="save" class="primary" disabled>저장</button>
   </header>
 
+  <dialog id="process-picker" class="card">
+    <div class="fields">
+      <strong>실행 중인 프로세스</strong>
+      <div class="row">
+        <input id="process-filter" aria-label="프로세스 검색" placeholder="이름 검색 (예: Wow.exe)" spellcheck="false">
+        <button id="process-refresh">새로고침</button>
+      </div>
+      <select id="process-list" size="8" aria-label="실행 중인 프로세스"></select>
+      <span id="process-status" role="status"></span>
+      <div class="row">
+        <button id="process-cancel">취소</button>
+        <button id="process-select" class="primary" disabled>선택</button>
+      </div>
+    </div>
+  </dialog>
+
   <main class="body">
     <section class="left">
       <div class="bar">
@@ -32,10 +48,10 @@
         <div class="row">
           <label for="profiles">앱 프로필</label>
           <select id="profiles" aria-label="앱 프로필"></select>
-          <button id="profile-add">추가</button>
+          <button id="profile-add">프로세스 추가</button>
         </div>
         <div class="fields" id="profile-fields" hidden>
-          <label class="row">실행 파일 <input id="profile-program" placeholder="예: Wow.exe" maxlength="120" spellcheck="false"></label>
+          <span id="profile-program"></span>
           <button id="profile-remove">이 프로필 삭제</button>
         </div>
         <label class="row">FPS <input id="presentmon" placeholder="PresentMon 1.x 실행 파일 경로 (선택)" spellcheck="false"></label>

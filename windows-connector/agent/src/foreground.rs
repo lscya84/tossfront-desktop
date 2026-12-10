@@ -35,3 +35,17 @@ pub fn current() -> Option<Foreground> {
     let program = std::path::Path::new(&path).file_name()?.to_str()?.to_owned();
     Some(Foreground { pid, program, window: window.0 as isize })
 }
+
+#[cfg(windows)]
+pub fn running_programs() -> Vec<String> {
+    use sysinfo::{ProcessRefreshKind, ProcessesToUpdate, System};
+    let mut system = System::new();
+    system.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::new());
+    let mut names = std::collections::BTreeMap::new();
+    for process in system.processes().values() {
+        if let Some(name) = process.name().to_str().filter(|name| toss_proto::deck::valid_program(name)) {
+            names.entry(name.to_ascii_lowercase()).or_insert_with(|| name.to_owned());
+        }
+    }
+    names.into_values().collect()
+}

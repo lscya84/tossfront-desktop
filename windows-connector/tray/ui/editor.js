@@ -112,7 +112,7 @@ function renderAll() {
   const p = page();
   renderProfiles();
   $("profile-fields").hidden = p.program === undefined;
-  $("profile-program").value = p.program || "";
+  $("profile-program").textContent = p.program || "";
   $("act-hotkey").disabled = p.program === undefined;
   $("cols").value = p.columns;
   $("rows").value = p.rows;
@@ -134,17 +134,59 @@ function choosePage(id) {
 }
 
 $("profiles").onchange = () => choosePage($("profiles").value || "deck");
+let processes = [];
+
+function renderProcesses() {
+  const query = $("process-filter").value.trim().toLowerCase();
+  const list = $("process-list");
+  const selected = list.value;
+  const matches = processes.filter((name) => name.toLowerCase().includes(query));
+  list.replaceChildren(...matches.map((name) => new Option(name, name)));
+  list.value = selected;
+  $("process-select").disabled = !list.value;
+  $("process-status").textContent = matches.length ? "" : "프로그램을 실행한 뒤 새로고침해 주세요";
+}
+
+async function refreshProcesses() {
+  $("process-refresh").disabled = true;
+  $("process-select").disabled = true;
+  $("process-status").textContent = "프로세스 확인 중…";
+  try {
+    processes = await invoke("deck_processes");
+    renderProcesses();
+  } catch (e) {
+    processes = [];
+    renderProcesses();
+    $("process-status").textContent = String(e);
+  } finally {
+    $("process-refresh").disabled = false;
+  }
+}
+
 $("profile-add").onclick = () => {
   if (!layout) return;
-  const id = newId();
-  layout.pages.push({ id, name: "앱 프로필", program: "", columns: 4, rows: 3, keys: [] });
-  choosePage(id);
-  markDirty();
-  $("profile-program").focus();
+  $("process-filter").value = "";
+  $("process-picker").showModal();
+  $("process-filter").focus();
+  refreshProcesses();
 };
-$("profile-program").oninput = () => {
-  page().program = $("profile-program").value.trim();
-  renderProfiles();
+$("process-filter").oninput = renderProcesses;
+$("process-refresh").onclick = refreshProcesses;
+$("process-cancel").onclick = () => $("process-picker").close();
+$("process-list").onchange = () => { $("process-select").disabled = !$("process-list").value; };
+$("process-list").ondblclick = () => $("process-select").click();
+$("process-select").onclick = () => {
+  const program = $("process-list").value;
+  if (!program) return;
+  $("process-picker").close();
+  const existing = layout.pages.find((p) => p.program?.toLowerCase() === program.toLowerCase());
+  if (existing) {
+    choosePage(existing.id);
+    return;
+  }
+  const id = newId();
+  layout.pages.push({ id, name: "앱 프로필", program, columns: 4, rows: 3, keys: [] });
+  choosePage(id);
   markDirty();
 };
 $("profile-remove").onclick = () => {

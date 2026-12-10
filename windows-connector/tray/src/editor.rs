@@ -47,6 +47,11 @@ pub struct DeckData {
 }
 
 #[tauri::command]
+pub async fn deck_processes() -> Result<Vec<String>, String> {
+    tauri::async_runtime::spawn_blocking(toss_agent::running_programs).await.map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 pub async fn deck_load(state: State<'_, AppState>) -> Result<DeckData, String> {
     match state.agent.request(HubRequest::GetDeck).await.map_err(|e| e.to_string())? {
         HubReply::Deck { layout, images } => {
