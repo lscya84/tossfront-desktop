@@ -1,6 +1,7 @@
 """Loopback-only UI adapter for the new hub's local control socket."""
 import base64
 import json
+import os
 import socket
 import subprocess
 import threading
@@ -12,8 +13,7 @@ SOCKET = Path.home() / ".local/state/tossfront-hub/runtime/tossfront-hub.sock"
 DECK_FILE = Path.home() / ".local/state/toss-debian-launcher/deck.json"
 ADDRESS = ("127.0.0.1", 47821)
 state = {"event": "", "candidate": None}
-# PC 커넥터 편집기에서 만든 배치(수신기 저장)와 HA 상태 / Layout edited on the PC (stored by the hub) and HA states
-hub_deck = {"layout": None, "ha": {"ok": False, "states": {}}}
+hub_deck = {"ha": {"ok": False, "states": {}}}
 images = {}
 lock = threading.Lock()
 volumes = {}
@@ -70,8 +70,6 @@ def watch():
                             metric_history.pop(event.get("fingerprint"), None)
                         elif kind in ("pair_done","pair_failed"):
                             state.update(event=kind,candidate=None)
-                        elif kind == "deck_changed":
-                            hub_deck["layout"] = None
                         elif kind == "ha_states":
                             hub_deck["ha"] = {"ok": event.get("ok") is True, "states": event.get("states") or {}}
         except (OSError, ValueError):
@@ -198,16 +196,19 @@ def command_result(target, action):
     return False
 
 def hub_layout():
-    with lock:
-        layout = hub_deck["layout"]
-    if layout is None:
-        try:
-            layout = request({"op":"get_deck"},"deck").get("layout")
-        except (OSError, ValueError):
-            return None
-        with lock:
-            hub_deck["layout"] = layout
-    return layout
+    # Fetch the current layout even if the event stream missed a deck_changed notification.
+    try:
+        return request({"op":"get_deck"},"deck").get("layout")
+    except (OSError, ValueError):
+        return None
+
+def hub_layout_saved():
+    if "TOSSFRONT_HUB_HOME" in os.environ:
+        config_home = Path(os.environ["TOSSFRONT_HUB_HOME"])
+    else:
+        xdg = Path(os.environ.get("XDG_CONFIG_HOME", ""))
+        config_home = (xdg if xdg.is_absolute() else Path.home() / ".config") / "tossfront-hub"
+    return (config_home / "deck/layout.json").is_file()
 
 def external_mouse():
     for entry in Path("/sys/class/input").glob("event*"):
@@ -276,6 +277,7 @@ class Handler(BaseHTTPRequestHandler):
                 value["metrics"] = list(metric_history.get(devices[0], ())) if len(devices) == 1 else []
             value["deck"] = load_deck()
             value["layout"] = hub_layout()
+            value["layout_saved"] = hub_layout_saved()
             with lock:
                 value["ha"] = hub_deck["ha"]
             value["wifi"] = any((d / "carrier").read_text().strip() == "1" for d in Path("/sys/class/net").glob("wl*") if (d / "operstate").read_text().strip() == "up")

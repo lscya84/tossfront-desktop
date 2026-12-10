@@ -125,7 +125,7 @@ Window {
     Timer { id: deckMessage; interval: 3200; onTriggered: root.deckNotice = "" }
 
     // PC 커넥터 '덱 편집'에서 만든 배치(수신기에 저장). 스트림덱에 버튼이 있으면 이걸 쓰고, 없으면 위의 기기 로컬 버튼을 쓴다.
-    // Layout edited in the PC connector (stored on the hub). Used when it has keys; otherwise the local deck above.
+    // The connector's saved layout takes precedence, including empty pages.
     readonly property var hubLayout: hub.layout || null
     function hubPage(id) {
         if (!hubLayout || !hubLayout.pages) return null
@@ -134,7 +134,8 @@ Window {
     }
     readonly property var hubDeckPage: hubPage("deck")
     readonly property var hubHomePage: hubPage("home")
-    readonly property bool useHubDeck: !!hubDeckPage && hubDeckPage.keys.length > 0
+    readonly property bool useHubDeck: !!hubDeckPage && (hub.layout_saved || hubDeckPage.keys.length > 0)
+    readonly property bool useHubHome: !!hubHomePage && (hub.layout_saved || hubHomePage.keys.length > 0)
     property string pressedKey: ""
     Timer { id: pressedReset; interval: 180; onTriggered: root.pressedKey = "" }
     function notify(text) { volumeNotice = text; volumeNoticeTimer.restart() }
@@ -316,13 +317,13 @@ Window {
         Rectangle {
             id: tileFace
             width: hk.side; height: hk.side
-            visible: !!hk.key
             radius: hk.key && hk.key.image ? 0 : 21
-            color: !hk.key || hk.key.image ? "transparent" : hk.lit ? "#3182f6" : (hk.key.bg || "white")
+            color: !hk.key ? "#e8edf3" : hk.key.image ? "transparent" : hk.lit ? "#3182f6" : (hk.key.bg || "white")
             scale: hk.key && root.pressedKey === hk.key.id ? 0.92 : 1
             Behavior on scale { NumberAnimation { duration: 90 } }
             opacity: hk.isHa && (!(root.hub.ha && root.hub.ha.ok) || (hk.key.image && !hk.lit)) ? 0.45 : 1
             Accessible.role: Accessible.Button
+            Accessible.ignored: !hk.key
             Accessible.name: hk.key ? hk.key.label : ""
             Accessible.onPressAction: if (hk.key) root.pressHubKey(hk.pageId, hk.key)
             Image {
@@ -605,17 +606,16 @@ Window {
                 id: homeSection
                 visible: root.page === "" && root.homePage === 1
                 width: parent.width
-                readonly property bool hasKeys: !!root.hubHomePage && root.hubHomePage.keys.length > 0
-                height: hasKeys ? homeGrid.height : 240
+                height: root.useHubHome ? homeGrid.height : 240
                 HubGrid {
                     id: homeGrid
-                    visible: homeSection.hasKeys
+                    visible: root.useHubHome
                     width: parent.width
                     page: root.hubHomePage
                     maxHeight: root.height - 48 - 166 - 90 - root.deckGap - 8
                 }
                 Label {
-                    visible: !homeSection.hasKeys
+                    visible: !root.useHubHome
                     anchors.centerIn: parent
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap

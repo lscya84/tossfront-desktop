@@ -55,8 +55,8 @@ HA 토큰은 **관리자가 아닌 HA 사용자**로 만든 장기 토큰을 권
 | `ha_entities` | `ha_entities { items: [{entity_id, name, domain, state}] }` |
 
 ## 5. 덱 화면 연동 / Deck UI
-> 2호기 런처(docs/DEVICE-2.md)와 함께 쓰는 방식: 수신기 배치의 스트림덱 페이지에 버튼이 하나라도 있으면 그 배치를 보여주고,
-> 없으면 기존 기기 로컬 버튼(`deck.json`, 길게 눌러 편집)을 그대로 쓴다. 스마트홈 페이지는 수신기 배치만 쓴다.
+> 2호기 런처(docs/DEVICE-2.md)는 PC 편집기에서 저장한 배치를 사용한다. 버튼이 없는 페이지도 저장한 행·열 수대로 빈 칸을 표시한다.
+> PC 편집기로 배치를 처음 저장하기 전에는 기존 기기 로컬 버튼(`deck.json`, 길게 눌러 편집)을 그대로 쓴다. 스마트홈 페이지는 수신기 배치만 쓴다.
 > CPU/GPU/RAM 그래프 카드, 하단 볼륨·전원, 스와이프 등 2호기 화면 구성은 바꾸지 않는다.
 
 - 수신기 로컬 소켓: `get_deck`, `press { page, key }`, `get_image { sha }` 요청, `deck_changed` · `ha_states { states }` 알림.
