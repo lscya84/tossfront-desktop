@@ -74,7 +74,8 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--primary) inset; }
 .row.end { justify-content: flex-end; }
 .row > span:first-child { white-space: nowrap; }
 .row input:not([type]), .row input[type="range"], .row select { flex: 1; }
-#process-picker { width: min(480px, 90vw); border: 0; color: inherit; }
+#process-picker { position: fixed; inset: 0; margin: auto; width: min(480px, 90vw); max-height: 90vh; border: 0; color: inherit; overflow: auto; }
+#process-picker:not([open]) { display: none; }
 #process-picker::backdrop { background: #191f285c; }
 #process-picker button, #process-picker input, #process-list option { min-height: 44px; }
 #process-list { width: 100%; }
