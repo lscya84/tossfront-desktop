@@ -90,6 +90,8 @@ jobs:
     needs: [version, hub, windows]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -98,5 +100,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           V: ${{ needs.version.outputs.version }}
         run: |
-          gh release create "v$V" dist/* --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
+          cargo run -p toss-proto --example release_manifest -- write dist
+          cargo run -p toss-proto --example release_manifest -- check dist
+          gh release create "v$V" dist/* --prerelease --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
             --title "v$V" --notes "토스 커넥터·수신기 v$V / Toss connector and hub v$V"

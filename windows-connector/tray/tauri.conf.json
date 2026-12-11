@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "Toss Connector",
-  "version": "0.6.1",
+  "version": "0.6.2",
   "identifier": "com.lscya84.tossconnector",
   "build": {
     "frontendDist": "ui"
