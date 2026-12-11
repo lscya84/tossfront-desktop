@@ -299,7 +299,7 @@ function fitGrid() {
 const fonts = {pretendard:"Pretendard, sans-serif", sans:"sans-serif", mono:"monospace", noto_sans_kr:'"Noto Sans CJK KR", "Noto Sans KR", sans-serif', noto_serif_kr:'"Noto Serif CJK KR", "Noto Serif KR", serif', noto_mono_kr:'"Noto Sans Mono CJK KR", "Noto Sans Mono CJK KR", monospace', jua:"Jua, sans-serif", gaegu:"Gaegu, sans-serif", dongle:"Dongle, sans-serif"};
 const styles = ["caption","shape","border","transparent","font","size","bold","color","caption_background","caption_opacity","caption_shape"];
 function appearance(key) {
-  return {caption_background:"#191f28",caption_opacity:0,caption_shape:"rounded",caption:key.image ? (key.show_label ? "below" : "hidden") : "inside", shape:"rounded", border:false, transparent:false, font:"pretendard", size:14, bold:false, color:"#191f28", ...key.appearance};
+  return {caption_background:"#191f28",caption_opacity:75,caption_shape:"rounded",caption:key.image ? (key.show_label ? "below" : "hidden") : "inside", shape:"rounded", border:false, transparent:false, font:"pretendard", size:14, bold:false, color:"#191f28", ...key.appearance};
 }
 for (const name of styles) {
   $("style-" + name).onchange = () => {
@@ -308,6 +308,10 @@ for (const name of styles) {
     const input = $("style-" + name);
     const value = input.type === "checkbox" ? input.checked : input.type === "number" ? Math.max(Number(input.min), Math.min(Number(input.max), Math.round(Number(input.value)))) : input.value;
     key.appearance = { ...appearance(key), [name]: value };
+    if (name === "caption_shape" && key.appearance.caption_opacity === 0) {
+      key.appearance.caption_opacity = 75;
+      $("style-caption_opacity").value = 75;
+    }
     if (input.type === "number") input.value = value;
     $("caption-background-fields").hidden = key.appearance.caption !== "inside";
     markDirty();
@@ -608,7 +612,7 @@ async function renderGrid() {
         const sensor = entities.find((e) => e.entity_id === key.action.entity_id);
         const value = document.createElement("span");
         value.className = "t";
-        value.textContent = sensor && !["unknown", "unavailable"].includes(sensor.state) ? [sensor.state, sensor.unit].filter(Boolean).join(" ") : "—";
+        value.textContent = sensor && !["unknown", "unavailable"].includes(sensor.state) ? entityValue(sensor) : "—";
         if (key.action.type === "metric") {
           if (key.action.metric === "clock") value.textContent = new Date().toLocaleTimeString("ko-KR", { hour:"2-digit", minute:"2-digit", hour12:false });
           else if (key.action.metric === "date") value.textContent = new Date().toLocaleDateString("ko-KR");
@@ -890,6 +894,10 @@ function setAction(kind) {
 }
 
 function entityValue(entity) {
+  if (entity?.domain === "weather") {
+    const weather = {sunny:"맑음", cloudy:"흐림", partlycloudy:"구름 조금", rainy:"비", pouring:"폭우", snowy:"눈", "snowy-rainy":"진눈깨비", "clear-night":"맑은 밤", fog:"안개", hail:"우박", lightning:"번개", "lightning-rainy":"천둥번개와 비", windy:"바람", "windy-variant":"강한 바람", exceptional:"특이 기상"};
+    return weather[entity.state] || "날씨 정보 없음";
+  }
   return entity && entity.state && !["unknown", "unavailable"].includes(entity.state)
     ? [({on:"켜짐",off:"꺼짐"})[entity.state] || entity.state, entity.unit].filter(Boolean).join(" ")
     : "—";

@@ -231,7 +231,7 @@ Window {
     }
     function weatherName(state) {
         const names = {sunny:"맑음", cloudy:"흐림", rainy:"비", snowy:"눈", partlycloudy:"구름 조금", "clear-night":"맑은 밤", fog:"안개", pouring:"폭우", lightning:"번개", "lightning-rainy":"천둥번개와 비", "snowy-rainy":"진눈깨비", windy:"바람", "windy-variant":"강한 바람", hail:"우박", exceptional:"특이 기상"}
-        return names[state] || state
+        return names[state] || "날씨 정보 없음"
     }
     readonly property string saverWeather: {
         if (!hub.ha || !hub.ha.ok || !hub.ha.states || !hubLayout || !hubLayout.pages) return ""
@@ -569,8 +569,9 @@ Window {
                 height: insideCaption.implicitHeight + 8
                 visible: !!hk.appearance && hk.appearance.caption === "inside" && insideCaption.text.length > 0
                 radius: !hk.appearance || hk.appearance.caption_shape === "rounded" || !hk.appearance.caption_shape ? 6 : hk.appearance.caption_shape === "circle" ? height / 2 : 0
+                property color insideCaptionBackground: hk.appearance && hk.appearance.caption_background || "#191f28"
                 color: {
-                    const base = Qt.color(hk.appearance && hk.appearance.caption_background || "#191f28")
+                    const base = insideCaptionBackground
                     return Qt.rgba(base.r, base.g, base.b, (hk.appearance && hk.appearance.caption_opacity || 0) / 100)
                 }
                 Label {
