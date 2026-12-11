@@ -77,7 +77,9 @@ pub enum Down {
         action: Action,
     },
     /// 화면이 꺼지거나 덱이 숨으면 false: 지표 수집을 멈춘다 / false pauses metric collection.
-    UpdateNotice { version: String },
+    UpdateNotice {
+        version: String,
+    },
     Activity {
         active: bool,
     },

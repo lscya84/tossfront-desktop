@@ -177,13 +177,23 @@ async fn session(
 ) -> Result<()> {
     let (stream, _) = connect(&ctx.identity, &hub.addr, HubPin::Exact(hub.fingerprint.clone())).await?;
     let (mut tx, mut rx) = wire::lines(stream).split();
-    wire::send(&mut tx, &Up::Hello { v: PROTOCOL_VERSION, name: cfg.device_name.clone(), version: VERSION.into(), deck_schema: Some(toss_proto::deck::DeckLayout::default().version) }).await?;
-    let (hub_name, hub_version, hub_deck_schema) = match timeout(HELLO_TIMEOUT, wire::recv::<_, Down>(&mut rx)).await.context("토스프론트 응답 없음 / no hello")?? {
-        Some(Down::Hello { name, version, deck_schema, .. }) => (name, version, deck_schema),
-        Some(Down::Bye { reason }) => bail!("토스프론트가 거부함 / rejected: {reason}"),
-        Some(other) => bail!("예상 못한 응답 / unexpected: {other:?}"),
-        None => bail!("연결이 닫힘 / connection closed"),
-    };
+    wire::send(
+        &mut tx,
+        &Up::Hello {
+            v: PROTOCOL_VERSION,
+            name: cfg.device_name.clone(),
+            version: VERSION.into(),
+            deck_schema: Some(toss_proto::deck::DeckLayout::default().version),
+        },
+    )
+    .await?;
+    let (hub_name, hub_version, hub_deck_schema) =
+        match timeout(HELLO_TIMEOUT, wire::recv::<_, Down>(&mut rx)).await.context("토스프론트 응답 없음 / no hello")?? {
+            Some(Down::Hello { name, version, deck_schema, .. }) => (name, version, deck_schema),
+            Some(Down::Bye { reason }) => bail!("토스프론트가 거부함 / rejected: {reason}"),
+            Some(other) => bail!("예상 못한 응답 / unexpected: {other:?}"),
+            None => bail!("연결이 닫힘 / connection closed"),
+        };
     *connected = true;
     tracing::info!("연결됨 / connected to {hub_name} ({})", hub.addr);
     status.send_modify(|s| {

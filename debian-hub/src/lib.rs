@@ -87,7 +87,9 @@ pub enum Event {
         states: BTreeMap<String, TileState>,
     },
     /// GitHub에 새 수신기 버전이 있음 / A newer hub release exists on GitHub.
-    PeerVersion { version: String },
+    PeerVersion {
+        version: String,
+    },
     UpdateAvailable {
         current: String,
         latest: String,
@@ -443,7 +445,9 @@ async fn handle(shared: Arc<Shared>, acceptor: TlsAcceptor, tcp: TcpStream) -> R
     let (mut tx, mut rx) = wire::lines(stream).split();
     let first = timeout(HANDSHAKE_TIMEOUT, wire::recv::<_, Up>(&mut rx)).await.context("첫 메시지 없음 / no first message")??;
     match (first, known) {
-        (Some(Up::Hello { name, version, .. }), Some(p)) => session(shared, tx, rx, peer_fp, if name.is_empty() { p.name } else { name }, version, local_addr).await,
+        (Some(Up::Hello { name, version, .. }), Some(p)) => {
+            session(shared, tx, rx, peer_fp, if name.is_empty() { p.name } else { name }, version, local_addr).await
+        }
         (Some(Up::PairRequest { name, .. }), _) => pairing(shared, tx, rx, peer_fp, name).await,
         _ => {
             let _ = wire::send(&mut tx, &Down::Bye { reason: "페어링되지 않은 기기 / not paired".into() }).await;
@@ -512,10 +516,16 @@ async fn pairing(shared: Arc<Shared>, mut tx: Tx, mut rx: Rx, peer_fp: String, n
 }
 
 async fn session(shared: Arc<Shared>, mut tx: Tx, mut rx: Rx, fp: String, name: String, version: String, local_addr: SocketAddr) -> Result<()> {
-    wire::send(&mut tx, &Down::Hello {
-        v: PROTOCOL_VERSION, name: shared.name.clone(),
-        version: Some(update::CURRENT.into()), deck_schema: Some(DeckLayout::default().version),
-    }).await?;
+    wire::send(
+        &mut tx,
+        &Down::Hello {
+            v: PROTOCOL_VERSION,
+            name: shared.name.clone(),
+            version: Some(update::CURRENT.into()),
+            deck_schema: Some(DeckLayout::default().version),
+        },
+    )
+    .await?;
     if version != update::CURRENT {
         let _ = shared.events.send(Event::PeerVersion { version });
     }

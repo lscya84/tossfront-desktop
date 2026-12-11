@@ -198,7 +198,9 @@ pub fn rollback(dir: &Path, exe: &Path) -> Result<()> {
     }
     std::fs::rename(staging.path().join("current"), root.join("current"))?;
     std::fs::rename(binary, exe)?;
-    if dir.join("update.pending").exists() { std::fs::remove_file(dir.join("update.pending"))?; }
+    if dir.join("update.pending").exists() {
+        std::fs::remove_file(dir.join("update.pending"))?;
+    }
     Ok(())
 }
 
@@ -241,7 +243,9 @@ pub async fn apply_hub(hub: &crate::Hub) -> Result<bool> {
 pub async fn apply_expected(hub: &crate::Hub, expected: Option<&str>) -> Result<bool> {
     static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
     let _guard = LOCK.try_lock().context("update already running")?;
-    if hub.config_dir().join("update.pending").exists() { bail!("update awaiting screen verification"); }
+    if hub.config_dir().join("update.pending").exists() {
+        bail!("update awaiting screen verification");
+    }
 
     if expected.is_some() && std::env::var_os("TOSSFRONT_DESKTOP_SUPERVISOR").is_none() {
         bail!("2호기 화면 감독 프로세스가 없습니다");
@@ -250,8 +254,10 @@ pub async fn apply_expected(hub: &crate::Hub, expected: Option<&str>) -> Result<
         return Ok(false);
     }
     let Some(rel) = check_hub(hub).await? else {
-        if expected.is_some() { bail!("요청한 수신기 릴리스가 없습니다"); }
-        return Ok(false)
+        if expected.is_some() {
+            bail!("요청한 수신기 릴리스가 없습니다");
+        }
+        return Ok(false);
     };
     if expected.is_some_and(|version| rel.version != version) {
         bail!("커넥터와 수신기의 업데이트 버전이 다릅니다");

@@ -218,7 +218,7 @@ function fitGrid() {
   grid.style.setProperty("--widget-value-font", Math.max(9, side * 0.20) + "px");
 }
 
-const fonts = {pretendard:"Pretendard, sans-serif", sans:"sans-serif", mono:"monospace", noto_sans_kr:'"Noto Sans CJK KR", "Noto Sans KR", sans-serif', noto_serif_kr:'"Noto Serif CJK KR", "Noto Serif KR", serif', noto_mono_kr:'"Noto Sans Mono CJK KR", "Noto Sans Mono CJK KR", monospace'};
+const fonts = {pretendard:"Pretendard, sans-serif", sans:"sans-serif", mono:"monospace", noto_sans_kr:'"Noto Sans CJK KR", "Noto Sans KR", sans-serif', noto_serif_kr:'"Noto Serif CJK KR", "Noto Serif KR", serif', noto_mono_kr:'"Noto Sans Mono CJK KR", "Noto Sans Mono CJK KR", monospace', jua:"Jua, sans-serif", gaegu:"Gaegu, sans-serif", dongle:"Dongle, sans-serif"};
 const styles = ["caption","shape","border","transparent","font","size","bold","color"];
 function appearance(key) {
   return key.appearance || {caption:key.image ? (key.show_label ? "below" : "hidden") : "inside", shape:"rounded", border:false, transparent:false, font:"pretendard", size:17, bold:true, color:"#191f28"};

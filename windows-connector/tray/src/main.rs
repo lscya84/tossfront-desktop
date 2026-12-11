@@ -207,13 +207,17 @@ async fn install_update(app: &AppHandle) -> anyhow::Result<()> {
         }
         loop {
             match agent.request(HubRequest::UpdateStatus).await {
-                Ok(HubReply::UpdateStatus { failed_version: Some(failed), .. }) if failed == version => anyhow::bail!("2호기 업데이트 실패: PC 업데이트를 중단했습니다"),
+                Ok(HubReply::UpdateStatus { failed_version: Some(failed), .. }) if failed == version => {
+                    anyhow::bail!("2호기 업데이트 실패: PC 업데이트를 중단했습니다")
+                }
                 Ok(HubReply::UpdateStatus { version: current, ready: true, .. }) if current == version => break,
                 _ => tokio::time::sleep(Duration::from_secs(1)).await,
             }
         }
         Ok::<(), anyhow::Error>(())
-    }).await.map_err(|_| anyhow::anyhow!("3분 안에 2호기 화면을 확인하지 못했습니다. PC는 그대로 유지합니다."))??;
+    })
+    .await
+    .map_err(|_| anyhow::anyhow!("3분 안에 2호기 화면을 확인하지 못했습니다. PC는 그대로 유지합니다."))??;
     let _ = app.emit("update_progress", "downloading");
     let msi = tauri::async_runtime::spawn_blocking(move || update::download(&rel)).await??;
     update::launch_installer(&msi)?;

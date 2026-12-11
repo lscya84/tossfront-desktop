@@ -98,3 +98,8 @@ HA 토큰은 **관리자가 아닌 HA 사용자**로 만든 장기 토큰을 권
 Windows에 같은 글꼴이 없으면 브라우저 미리보기는 기본 글꼴로 대체됩니다.
 양쪽에서 같은 모양이 필요하면 동일한 CJK KR 글꼴을 설치하세요.
 글꼴 파일을 릴리스에 포함하지 않습니다.
+
+귀여운 캡션용으로 [주아](https://fonts.google.com/specimen/Jua),
+[개구](https://fonts.google.com/specimen/Gaegu), [동글](https://fonts.google.com/specimen/Dongle)을
+선택할 수 있습니다(SIL OFL). 같은 모양으로 보려면 Windows와 2호기 양쪽에
+같은 글꼴을 설치하세요. 2호기의 사용자 글꼴 경로는 `~/.local/share/fonts/`입니다.

@@ -89,11 +89,25 @@ pub struct KeyAppearance {
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum Caption { Inside, Below, Hidden }
+pub enum Caption {
+    Inside,
+    Below,
+    Hidden,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum CaptionFont { Pretendard, Sans, Mono, NotoSansKr, NotoSerifKr, NotoMonoKr }
+pub enum CaptionFont {
+    Pretendard,
+    Sans,
+    Mono,
+    NotoSansKr,
+    NotoSerifKr,
+    NotoMonoKr,
+    Jua,
+    Gaegu,
+    Dongle,
+}
 
 fn yes() -> bool {
     true
@@ -119,9 +133,15 @@ pub enum KeyAction {
     Hotkey {
         shortcut: String,
     },
-    Sensor { entity_id: String },
-    Weather { entity_id: String },
-    Metric { metric: MetricKind },
+    Sensor {
+        entity_id: String,
+    },
+    Weather {
+        entity_id: String,
+    },
+    Metric {
+        metric: MetricKind,
+    },
     Ha {
         domain: String,
         service: String,
@@ -131,7 +151,15 @@ pub enum KeyAction {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
-pub enum MetricKind { Cpu, Gpu, Ram, Fps, System, Clock, Date }
+pub enum MetricKind {
+    Cpu,
+    Gpu,
+    Ram,
+    Fps,
+    System,
+    Clock,
+    Date,
+}
 
 /// A process image basename, not a path.
 pub fn valid_program(s: &str) -> bool {
@@ -176,7 +204,9 @@ pub fn shortcut_keys(s: &str) -> Option<Vec<u16>> {
 impl DeckLayout {
     /// 저장 전 검사 / Validate before saving.
     pub fn validate(&self) -> Result<(), String> {
-        if !(1..=2).contains(&self.version) { return Err("지원하지 않는 배치 형식".into()); }
+        if !(1..=2).contains(&self.version) {
+            return Err("지원하지 않는 배치 형식".into());
+        }
         let mut ids = std::collections::HashSet::new();
         let mut pages = std::collections::HashSet::new();
         let mut programs = std::collections::HashSet::new();
@@ -204,23 +234,33 @@ impl DeckLayout {
                 if width == 0 || height == 0 || k.slot % cols + width > cols || k.slot / cols + height > u16::from(p.rows) {
                     return Err("카드가 배열 밖으로 나갑니다".into());
                 }
-                if self.version < 2 && (k.width.is_some() || k.height.is_some() || k.appearance.is_some() || matches!(k.action, KeyAction::Sensor { .. } | KeyAction::Weather { .. } | KeyAction::Metric { .. })) {
+                if self.version < 2
+                    && (k.width.is_some()
+                        || k.height.is_some()
+                        || k.appearance.is_some()
+                        || matches!(k.action, KeyAction::Sensor { .. } | KeyAction::Weather { .. } | KeyAction::Metric { .. }))
+                {
                     return Err("위젯은 배치 형식 2가 필요합니다".into());
                 }
                 if let Some(style) = &k.appearance {
-                    if !(12..=36).contains(&style.size) || !style.color.strip_prefix('#').is_some_and(|v| v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit())) {
+                    if !(12..=36).contains(&style.size)
+                        || !style.color.strip_prefix('#').is_some_and(|v| v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+                    {
                         return Err("캡션 스타일이 올바르지 않습니다".into());
                     }
                 }
                 if let KeyAction::Sensor { entity_id } | KeyAction::Weather { entity_id } = &k.action {
                     let prefix = if matches!(k.action, KeyAction::Weather { .. }) { "weather." } else { "sensor." };
-                    if !entity_id.strip_prefix(prefix).is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')) {
+                    if !entity_id.strip_prefix(prefix).is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+                    {
                         return Err("센서 엔티티가 올바르지 않습니다".into());
                     }
                 }
                 for row in 0..height {
                     for col in 0..width {
-                        if !used.insert(k.slot + row * cols + col) { return Err("카드가 겹칩니다".into()); }
+                        if !used.insert(k.slot + row * cols + col) {
+                            return Err("카드가 겹칩니다".into());
+                        }
                     }
                 }
                 if k.id.is_empty() || k.id.len() > 40 || !ids.insert(k.id.clone()) {
@@ -284,7 +324,9 @@ pub fn is_sha(s: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum HubRequest {
-    UpdateApply { version: String },
+    UpdateApply {
+        version: String,
+    },
     UpdateStatus,
     GetDeck,
     /// 다시 편집할 때 원본 이미지 받기 / Fetch an image for re-editing.
@@ -312,7 +354,11 @@ pub enum HubRequest {
 #[serde(tag = "reply", rename_all = "snake_case")]
 pub enum HubReply {
     Ok,
-    UpdateStatus { version: String, ready: bool, failed_version: Option<String> },
+    UpdateStatus {
+        version: String,
+        ready: bool,
+        failed_version: Option<String>,
+    },
     Error {
         message: String,
     },
@@ -429,7 +475,8 @@ fn widget_footprint_and_sensor_require_schema_two() {
     let mut layout = DeckLayout::default();
     layout.pages[0].keys = serde_json::from_value(serde_json::json!([
         {"id":"sensor","slot":0,"width":2,"height":2,"action":{"type":"sensor","entity_id":"sensor.room_temperature"}}
-    ])).unwrap();
+    ]))
+    .unwrap();
     assert!(layout.validate().is_ok());
     assert_eq!(layout.ha_entities(), ["sensor.room_temperature"]);
     layout.version = 1;

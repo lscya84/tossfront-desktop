@@ -142,7 +142,15 @@ impl HaConfig {
             .filter(|s| wanted.binary_search(&s.entity_id).is_ok())
             .map(|s| {
                 let name = s.attributes.friendly_name.unwrap_or_else(|| s.entity_id.clone());
-                (s.entity_id, TileState { state: s.state, name, unit: s.attributes.unit_of_measurement.or(s.attributes.temperature_unit), temperature: s.attributes.temperature })
+                (
+                    s.entity_id,
+                    TileState {
+                        state: s.state,
+                        name,
+                        unit: s.attributes.unit_of_measurement.or(s.attributes.temperature_unit),
+                        temperature: s.attributes.temperature,
+                    },
+                )
             })
             .collect())
     }

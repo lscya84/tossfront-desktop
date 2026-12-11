@@ -334,7 +334,7 @@ Window {
         property int spanY: key && key.height ? key.height : 1
         property real gap: 0
         readonly property var appearance: key && key.appearance ? key.appearance : null
-        readonly property string captionFont: !appearance || appearance.font === "pretendard" ? "Pretendard" : ({mono:"monospace", noto_sans_kr:"Noto Sans CJK KR", noto_serif_kr:"Noto Serif CJK KR", noto_mono_kr:"Noto Sans Mono CJK KR"})[appearance.font] || "sans-serif"
+        readonly property string captionFont: !appearance || appearance.font === "pretendard" ? "Pretendard" : ({mono:"monospace", noto_sans_kr:"Noto Sans CJK KR", noto_serif_kr:"Noto Serif CJK KR", noto_mono_kr:"Noto Sans Mono CJK KR", jua:"Jua", gaegu:"Gaegu", dongle:"Dongle"})[appearance.font] || "sans-serif"
         readonly property bool expanded: spanX > 1 || spanY > 1
         readonly property bool isSensor: !!(key && key.action && ["sensor", "weather", "metric"].includes(key.action.type))
         readonly property bool isSystem: !!(key && key.action && key.action.type === "metric" && key.action.metric === "system")

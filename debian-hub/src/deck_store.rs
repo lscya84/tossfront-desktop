@@ -152,9 +152,9 @@ mod tests {
         layout.pages[0].keys.push(DeckKey {
             id: "k1".into(),
             slot: 0,
-        width: None,
-        appearance: None,
-        height: None,
+            width: None,
+            appearance: None,
+            height: None,
             label: "a".into(),
             show_label: true,
             image: Some(sha.clone()),
