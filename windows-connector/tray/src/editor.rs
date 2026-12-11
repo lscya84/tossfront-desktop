@@ -13,15 +13,14 @@ const KEY_PREFIX: &str = "k-";
 
 /// 풀 앱 창으로 연다. 이미 열려 있으면 앞으로 / Opens as a full window or brings it to front.
 pub fn open(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("editor") {
+    if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
         return;
     }
-    crate::close_main(app);
-    let built = WebviewWindowBuilder::new(app, "editor", WebviewUrl::App("editor.html".into()))
-        .title("덱 편집 · 토스 커넥터")
+    let built = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("editor.html".into()))
+        .title("토스 커넥터")
         .inner_size(crate::WIN_W, crate::WIN_H)
         .min_inner_size(960.0, 640.0)
         .drag_and_drop(false)
@@ -30,13 +29,6 @@ pub fn open(app: &AppHandle) {
     if let Err(e) = built {
         tracing::error!("편집기 창 실패 / editor window failed: {e}");
     }
-}
-
-/// Windows에서 창을 만드는 명령은 반드시 async여야 한다(동기면 메인 스레드가 멈춤, wry#583)
-/// Window-creating commands must be async on Windows; a sync one deadlocks the main thread (wry#583).
-#[tauri::command]
-pub async fn open_editor(app: AppHandle) {
-    open(&app);
 }
 
 #[derive(Serialize)]

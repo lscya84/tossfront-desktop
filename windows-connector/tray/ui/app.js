@@ -6,6 +6,7 @@ const $ = (id) => document.getElementById(id);
 let view = null;
 
 function go(name) {
+  if (name === "home") { window.location.assign("editor.html"); return; }
   for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== name;
   if (name === "pair") showStep("pair-addr");
   if (name === "settings") renderSettings();
@@ -166,7 +167,6 @@ $("pair-yes").onclick = () => invoke("pair_confirm", { accept: true });
 $("pair-no").onclick = () => invoke("pair_confirm", { accept: false });
 $("pair-done").onclick = () => go("home");
 $("update").onclick = installUpdate;
-$("edit").onclick = () => invoke("open_editor");
 $("version").onclick = async () => {
   const b = $("version");
   b.textContent = "확인 중…";
@@ -210,7 +210,7 @@ listen("status", ({ payload }) => {
 });
 
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape") invoke("close_window");
+  if (e.key === "Escape") go("home");
 });
 
 refresh();

@@ -4341,7 +4341,7 @@ checksum = "009dbb7700f11c55ef83aebbe4c0e9cf1f1ac0844bd8d6f00dc38f302026e13a"
 
 [[package]]
 name = "toss-agent"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4362,7 +4362,7 @@ dependencies = [
 
 [[package]]
 name = "toss-connector"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "anyhow",
  "serde",
@@ -4385,7 +4385,7 @@ dependencies = [
 
 [[package]]
 name = "toss-connector-cli"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "anyhow",
  "serde_json",
@@ -4396,7 +4396,7 @@ dependencies = [
 
 [[package]]
 name = "toss-proto"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -4412,7 +4412,7 @@ dependencies = [
 
 [[package]]
 name = "tossfront-hub"
-version = "0.8.3"
+version = "0.8.4"
 dependencies = [
  "anyhow",
  "base64 0.22.1",

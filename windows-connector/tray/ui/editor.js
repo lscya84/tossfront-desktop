@@ -1250,3 +1250,7 @@ function setLink(s) {
 
 listen("status", ({ payload }) => setLink(payload));
 invoke("get_view").then((v) => setLink(v.status));
+
+$("connector-settings").onclick = () => {
+  if (!dirty || window.confirm("저장하지 않은 변경이 있어요. 설정으로 이동할까요?")) window.location.assign("index.html");
+};

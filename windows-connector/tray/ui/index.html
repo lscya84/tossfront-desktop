@@ -7,32 +7,9 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main id="home" class="view">
-    <header>
-      <h1>토스 커넥터</h1>
-      <span id="state" class="state">대기 중</span>
-    </header>
-    <section class="card">
-      <div class="row"><span>기기</span><b id="hub">—</b></div>
-      <div class="row"><span>지연</span><b id="latency">—</b></div>
-      <div class="row"><span>암호화</span><b id="enc">—</b></div>
-    </section>
-    <section class="card">
-      <div class="row"><span>CPU</span><b id="cpu">—</b></div>
-      <div class="row"><span>GPU</span><b id="gpu">—</b></div>
-      <div class="row"><span>RAM</span><b id="ram">—</b></div>
-    </section>
-    <button id="edit" class="link-row">덱 편집 <span>›</span></button>
-    <button id="update" class="update" hidden></button>
-    <footer class="actions">
-      <button class="primary" data-go="pair">새 기기 연결</button>
-      <button data-go="settings">설정</button>
-    </footer>
-  </main>
-
   <main id="pair" class="view" hidden>
     <header>
-      <button class="back" data-go="home" aria-label="뒤로">‹</button>
+      <button class="back" data-go="settings" aria-label="뒤로">‹</button>
       <h1>새 기기 연결</h1>
     </header>
     <div id="pair-addr" class="step">
@@ -61,12 +38,25 @@
     </div>
   </main>
 
-  <main id="settings" class="view" hidden>
+  <main id="settings" class="view">
     <header>
       <button class="back" data-go="home" aria-label="뒤로">‹</button>
-      <h1>설정</h1>
+      <h1>커넥터 설정</h1>
+      <span id="state" class="state">대기 중</span>
+      <button class="primary" data-go="pair">새 기기 연결</button>
     </header>
     <div class="scroll">
+    <section class="card">
+      <div class="row"><span>기기</span><b id="hub">—</b></div>
+      <div class="row"><span>지연</span><b id="latency">—</b></div>
+      <div class="row"><span>암호화</span><b id="enc">—</b></div>
+    </section>
+    <section class="card">
+      <div class="row"><span>CPU</span><b id="cpu">—</b></div>
+      <div class="row"><span>GPU</span><b id="gpu">—</b></div>
+      <div class="row"><span>RAM</span><b id="ram">—</b></div>
+    </section>
+      <button id="update" class="update" hidden></button>
       <section class="card">
         <label class="row"><span>PC 이름</span><input id="name" class="inline" maxlength="32"></label>
         <label class="row"><span>로그인 시 자동 시작</span><input type="checkbox" id="autostart" class="toggle"></label>

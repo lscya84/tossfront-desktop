@@ -52,6 +52,7 @@ pub fn render(page: DeckPage) -> Result<HubReply> {
         .args(["6", "/usr/lib/qt6/bin/qmlscene", "Main.qml"])
         .env("QT_QPA_PLATFORM", "offscreen")
         .env("QT_QUICK_BACKEND", "software")
+        .env("QV4_FORCE_INTERPRETER", "1")
         .current_dir(tmp.path())
         .stdout(Stdio::null())
         .stderr(Stdio::null())

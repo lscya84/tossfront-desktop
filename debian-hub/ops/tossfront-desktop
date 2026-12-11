@@ -80,7 +80,7 @@ while :; do
         exit 1
     fi
 
-    QT_QUICK_BACKEND=software /usr/lib/qt6/bin/qmlscene "$ui/Main.qml" >"$state/qml.log" 2>&1 9>&- &
+    QV4_FORCE_INTERPRETER=1 QT_QUICK_BACKEND=software /usr/lib/qt6/bin/qmlscene "$ui/Main.qml" >"$state/qml.log" 2>&1 9>&- &
     qml_pid=$!
     while [ "$restart" -eq 0 ] && ! grep -Fxq 'QML GET /state HTTP 200' "$state/adapter.log"; do
         if ! kill -0 "$hub_pid" "$adapter_pid" "$qml_pid" || [ "$(cut -d. -f1 /proc/uptime)" -ge "$deadline" ]; then

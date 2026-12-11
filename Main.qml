@@ -827,21 +827,22 @@ Window {
         onClicked: (mouse) => { mouse.accepted = swiped }
         onPressAndHold: (mouse) => { mouse.accepted = false }
     }
+    Rectangle {
+        anchors { bottom: footer.top; bottomMargin: 18; horizontalCenter: parent.horizontalCenter }
+        width: Math.min(parent.width, noticeText.implicitWidth + 48)
+        z: 19
+        height: 54; radius: 18
+        color: "#191f28"
+        visible: root.footerNotice !== ""
+        Accessible.role: Accessible.StaticText
+        Accessible.name: root.footerNotice
+        Label { id: noticeText; anchors.centerIn: parent; text: root.footerNotice; color: "white"; font.pixelSize: 22 }
+    }
     Item {
         id: footer
         visible: root.page === ""
         anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 48 }
         height: 90
-        Rectangle {
-            anchors { bottom: parent.top; bottomMargin: 18; horizontalCenter: parent.horizontalCenter }
-            width: Math.min(parent.width, noticeText.implicitWidth + 48)
-            height: 54; radius: 18
-            color: "#191f28"
-            visible: root.footerNotice !== ""
-            Accessible.role: Accessible.StaticText
-            Accessible.name: root.footerNotice
-            Label { id: noticeText; anchors.centerIn: parent; text: root.footerNotice; color: "white"; font.pixelSize: 22 }
-        }
         Rectangle {
             id: muteKey
             y: 34; width: 56; height: 56; radius: 17

@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, Wry};
+use tauri::{AppHandle, Emitter, Manager, State, Wry};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::oneshot;
@@ -263,25 +263,7 @@ fn open_main(app: &AppHandle) {
         let _ = w.set_focus();
         return;
     }
-    let built = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("토스 커넥터")
-        .inner_size(WIN_W, WIN_H)
-        .min_inner_size(640.0, 480.0)
-        .center()
-        .visible(false)
-        .build();
-    let w = match built {
-        Ok(w) => w,
-        Err(e) => {
-            tracing::error!("창 만들기 실패 / window build failed: {e}");
-            return;
-        }
-    };
-
-    let _ = w.show();
-    let _ = w.unminimize();
-    let _ = w.set_focus();
-    tracing::info!("상태 창 열림 / window opened");
+    editor::open(app);
 }
 
 fn tray_image(tone: Tone) -> Image<'static> {
@@ -391,7 +373,6 @@ fn main() {
             close_window,
             update_check,
             update_install,
-            editor::open_editor,
             editor::deck_load,
             editor::deck_processes,
             editor::deck_image,
@@ -412,11 +393,10 @@ fn main() {
             let pause_item = MenuItem::with_id(app, "pause", "잠시 멈춤", true, None::<&str>)?;
             let logs = MenuItem::with_id(app, "logs", "로그 폴더 열기", true, None::<&str>)?;
             let update_item = MenuItem::with_id(app, "update", "업데이트 확인", true, None::<&str>)?;
-            let edit = MenuItem::with_id(app, "edit", "덱 편집", true, None::<&str>)?;
             let quit = MenuItem::with_id(app, "quit", "종료", true, None::<&str>)?;
             let sep1 = PredefinedMenuItem::separator(app)?;
             let sep2 = PredefinedMenuItem::separator(app)?;
-            let menu = Menu::with_items(app, &[&status_item, &sep1, &open, &edit, &pause_item, &logs, &update_item, &sep2, &quit])?;
+            let menu = Menu::with_items(app, &[&status_item, &sep1, &open, &pause_item, &logs, &update_item, &sep2, &quit])?;
 
             app.manage(AppState {
                 agent,
@@ -436,7 +416,6 @@ fn main() {
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app, event| match event.id.as_ref() {
                     "open" => open_main(app),
-                    "edit" => editor::open(app),
                     "pause" => {
                         let state = app.state::<AppState>();
                         let next = !state.paused.load(Ordering::Relaxed);
