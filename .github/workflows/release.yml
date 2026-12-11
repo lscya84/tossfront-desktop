@@ -38,7 +38,7 @@ jobs:
   hub:
     needs: version
     if: needs.version.outputs.exists == 'false'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-22.04 # Keep hub glibc requirements below Debian 12 (2.36).
     env:
       CC_aarch64_unknown_linux_gnu: aarch64-linux-gnu-gcc
       CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_LINKER: aarch64-linux-gnu-gcc
@@ -52,6 +52,7 @@ jobs:
       - run: |
           cargo build --release -p tossfront-hub --target aarch64-unknown-linux-gnu
           cargo build --release -p tossfront-hub
+          bash tests/check_hub_glibc.sh target/aarch64-unknown-linux-gnu/release/tossfront-hub target/release/tossfront-hub
           mkdir dist
           cp target/aarch64-unknown-linux-gnu/release/tossfront-hub dist/tossfront-hub-aarch64
           cp target/release/tossfront-hub dist/tossfront-hub-x86_64
@@ -75,6 +76,7 @@ jobs:
       - run: cargo build --release -p toss-connector-cli
       - shell: bash
         run: |
+          bash tests/check_hub_glibc.sh target/aarch64-unknown-linux-gnu/release/tossfront-hub target/release/tossfront-hub
           mkdir dist
           # 트레이 앱이 이 이름으로 업데이트를 찾는다 / The tray app looks for this exact name.
           cp target/release/bundle/msi/*.msi dist/toss-connector-x64.msi
