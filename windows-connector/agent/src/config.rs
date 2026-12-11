@@ -99,6 +99,8 @@ pub struct HotkeyEntry {
     pub name: String,
     pub program: String,
     pub shortcut: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
 }
 
 pub fn default_device_name() -> String {

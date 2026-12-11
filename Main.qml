@@ -167,7 +167,7 @@ Window {
         if (key.action && ["sensor", "weather", "metric", "photo", "immich"].includes(key.action.type)) return
         const ha = key.action && key.action.type === "ha"
         const hotkey = key.action && key.action.type === "hotkey"
-        if (key.action && (["pc", "hotkey", "web"].includes(key.action.type)) && !pcConnected) { notify("PC 연결을 확인해 주세요"); return }
+        if (key.action && (["pc", "hotkey", "web", "text_input"].includes(key.action.type)) && !pcConnected) { notify("PC 연결을 확인해 주세요"); return }
         pressedKey = key.id
         pressedReset.restart()
         const req = new XMLHttpRequest()

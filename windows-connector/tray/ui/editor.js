@@ -76,7 +76,7 @@ const needsHubUpdate = () => layout && hubDeckSchema !== null && layout.version 
 
 function markDirty() {
   dirty = true;
-  layout.version = layout.pages.some((p) => p.id.startsWith("page-")) ? 3 : layout.pages.some((p) => p.keys.some((k) => k.width || k.height || k.appearance || ["photo","immich","web"].includes(k.action.type) || readOnly(k.action))) ? 2 : 1;
+  layout.version = layout.pages.some((p) => p.id.startsWith("page-")) ? 3 : layout.pages.some((p) => p.keys.some((k) => k.width || k.height || k.appearance || ["photo","immich","web","text_input","hotkey"].includes(k.action.type) || readOnly(k.action))) ? 2 : 1;
   $("save").disabled = !connected || needsHubUpdate();
   say(needsHubUpdate() ? "2호기 수신기를 업데이트해 주세요" : "저장하지 않은 변경이 있어요");
 }
@@ -138,7 +138,7 @@ function renderAll() {
   renderHaCatalog();
   $("profile-fields").hidden = p.program === undefined;
   $("profile-program").textContent = p.program || "";
-  $("act-hotkey").disabled = p.program === undefined;
+
   $("cols").value = p.columns;
   $("rows").value = p.rows;
   renderGrid();
@@ -824,7 +824,7 @@ function renderSwatches() {
 function actionKind(a) {
   if (!a || a.type === "none") return "none";
   if (a.type === "metric") return a.metric;
-  if (["photo","immich","web"].includes(a.type)) return a.type;
+  if (["photo","immich","web","text_input"].includes(a.type)) return a.type;
   if (["ha", "sensor", "weather", "hotkey"].includes(a.type)) return a.type;
   const k = a.action.kind;
   return { run: "run", media_key: "media", volume: "volume", sleep: "sleep", lock: "lock" }[k] || "none";
@@ -838,6 +838,8 @@ function renderAction() {
   }
   $("act").value = kind;
   $("f-web").hidden = kind !== "web";
+  $("f-text-input").hidden = kind !== "text_input";
+  if (kind === "text_input") $("input-text").value = key.action.text;
   if (kind === "web") { $("web-url").value = key.action.url; $("web-icon-url").value = ""; }
   $("appearance").hidden = readOnly(key.action) || kind === "immich";
   $("f-immich").hidden = kind !== "immich";
@@ -869,6 +871,7 @@ function setAction(kind) {
     sensor: sensor ? { type: "sensor", entity_id: sensor.entity_id } : { type: "none" },
     none: { type: "none" },
     hotkey: { type: "hotkey", shortcut: "" },
+    text_input: { type: "text_input", text: "" },
     run: pc({ kind: "run", name: key.id }),
     media: pc({ kind: "media_key", key: "play_pause" }),
     volume: pc({ kind: "volume", step: "up" }),
@@ -1421,4 +1424,34 @@ $("web-icon-fetch").onclick = async () => {
     const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
     await takeImage(new Blob([bytes], {type:"image/png"}));
   } catch (error) { say(String(error), true); }
+};
+
+$("input-text").oninput = () => {
+  const key = sel();
+  if (key?.action.type === "text_input") { key.action.text = $("input-text").value; markDirty(); }
+};
+function assignShortcut(value) {
+  const key = sel();
+  if (key?.action.type !== "hotkey") return;
+  key.action.shortcut = value;
+  $("shortcut").value = value;
+  markDirty();
+}
+$("copy-key").onclick = () => assignShortcut("Ctrl+C");
+$("paste-key").onclick = () => assignShortcut("Ctrl+V");
+let captureShortcut = false;
+$("capture-key").onclick = () => {
+  captureShortcut = true;
+  $("shortcut").focus();
+  say("기록할 키 조합을 눌러 주세요");
+};
+$("shortcut").onblur = () => { captureShortcut = false; };
+$("shortcut").onkeydown = (event) => {
+  if (!captureShortcut) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (event.metaKey || !/^(?:[a-z0-9]|F(?:[1-9]|1[0-2])|Enter|Escape|Tab|Backspace| )$/i.test(event.key)) return;
+  const key = event.key === " " ? "Space" : event.key.length === 1 ? event.key.toUpperCase() : event.key;
+  captureShortcut = false;
+  assignShortcut([event.ctrlKey && "Ctrl", event.altKey && "Alt", event.shiftKey && "Shift", key].filter(Boolean).join("+"));
 };

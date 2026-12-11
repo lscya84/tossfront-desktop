@@ -66,8 +66,8 @@ mod platform {
     use windows::Win32::System::Power::SetSuspendState;
     use windows::Win32::System::Shutdown::LockWorkStation;
     use windows::Win32::UI::Input::KeyboardAndMouse::{
-        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, VIRTUAL_KEY, VK_MEDIA_NEXT_TRACK,
-        VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
+        SendInput, INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, KEYEVENTF_UNICODE, VIRTUAL_KEY,
+        VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP,
     };
 
     fn input(vk: VIRTUAL_KEY, flags: KEYBD_EVENT_FLAGS) -> INPUT {
@@ -87,15 +87,32 @@ mod platform {
     }
 
     pub fn hotkey(entry: &HotkeyEntry) -> Result<()> {
-        let keys = toss_proto::deck::shortcut_keys(&entry.shortcut).context("잘못된 단축키 / invalid hotkey")?;
-        let mut inputs: Vec<_> = keys.iter().map(|&k| input(VIRTUAL_KEY(k), KEYBD_EVENT_FLAGS(0))).collect();
-        inputs.extend(keys.iter().rev().map(|&k| input(VIRTUAL_KEY(k), KEYEVENTF_KEYUP)));
+        let (keys, inputs) = if let Some(text) = &entry.text {
+            if !toss_proto::deck::valid_input_text(text) {
+                bail!("잘못된 입력 텍스트");
+            }
+            let inputs: Vec<_> = text
+                .encode_utf16()
+                .flat_map(|scan| {
+                    [KEYEVENTF_UNICODE, KEYEVENTF_UNICODE | KEYEVENTF_KEYUP].map(|flags| INPUT {
+                        r#type: INPUT_KEYBOARD,
+                        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(0), wScan: scan, dwFlags: flags, time: 0, dwExtraInfo: 0 } },
+                    })
+                })
+                .collect();
+            (Vec::new(), inputs)
+        } else {
+            let keys = toss_proto::deck::shortcut_keys(&entry.shortcut).context("잘못된 단축키 / invalid hotkey")?;
+            let mut inputs: Vec<_> = keys.iter().map(|&k| input(VIRTUAL_KEY(k), KEYBD_EVENT_FLAGS(0))).collect();
+            inputs.extend(keys.iter().rev().map(|&k| input(VIRTUAL_KEY(k), KEYEVENTF_KEYUP)));
+            (keys, inputs)
+        };
         use windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState;
         if keys.iter().copied().chain([0x10, 0x11, 0x12, 0x5B, 0x5C]).any(|k| unsafe { GetAsyncKeyState(i32::from(k)) } < 0) {
             bail!("키보드의 키를 먼저 놓아 주세요 / release held keys first");
         }
         let foreground = crate::foreground::current().context("활성 창 없음 / no foreground window")?;
-        if !foreground.program.eq_ignore_ascii_case(&entry.program)
+        if (!entry.program.is_empty() && !foreground.program.eq_ignore_ascii_case(&entry.program))
             || unsafe { windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow() }.0 as isize != foreground.window
         {
             bail!("지정한 앱이 활성 창이 아닙니다 / target app is not foreground");

@@ -178,7 +178,7 @@
           <label class="row"><span>동작</span>
             <select id="act">
               <option value="none">없음</option>
-              <option value="hotkey" id="act-hotkey">앱 단축키</option>
+              <option value="hotkey" id="act-hotkey">키 입력·단축키</option><option value="text_input">텍스트 입력</option>
               <option value="web">웹페이지 열기</option><option value="run">PC 프로그램 실행</option>
               <option value="media">미디어</option>
               <option value="volume">볼륨</option>
@@ -194,8 +194,10 @@
             <input id="immich-album" placeholder="앨범 ID" maxlength="36">
             <button id="immich-connect">연결 확인</button>
           </div>
+          <div id="f-text-input" class="fields" hidden><label>입력할 텍스트 <input id="input-text" maxlength="512"></label></div>
           <div id="f-hotkey" class="fields" hidden>
             <label class="row">키 조합 <input id="shortcut" placeholder="예: C 또는 Ctrl+Shift+F1" maxlength="40" spellcheck="false"></label>
+            <div class="row"><button id="capture-key">키 기록</button><button id="copy-key">복사</button><button id="paste-key">붙여넣기</button></div>
           </div>
           <div id="f-web" class="fields" hidden>
             <input id="web-url" type="url" placeholder="웹페이지 주소">

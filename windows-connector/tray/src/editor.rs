@@ -158,13 +158,19 @@ pub async fn deck_save(
             c.hotkeys = layout
                 .pages
                 .iter()
-                .filter_map(|page| Some((page.program.as_ref()?, &page.keys)))
-                .flat_map(|(program, keys)| {
-                    keys.iter().filter_map(move |key| match &key.action {
-                        KeyAction::Hotkey { shortcut } => {
-                            Some(toss_agent::config::HotkeyEntry { name: key.id.clone(), program: program.clone(), shortcut: shortcut.clone() })
-                        }
-                        _ => None,
+                .flat_map(|page| {
+                    page.keys.iter().filter_map(|key| {
+                        let (shortcut, text) = match &key.action {
+                            KeyAction::Hotkey { shortcut } => (shortcut.clone(), None),
+                            KeyAction::TextInput { text } => (String::new(), Some(text.clone())),
+                            _ => return None,
+                        };
+                        Some(toss_agent::config::HotkeyEntry {
+                            name: key.id.clone(),
+                            program: page.program.clone().unwrap_or_default(),
+                            shortcut,
+                            text,
+                        })
                     })
                 })
                 .collect();

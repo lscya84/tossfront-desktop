@@ -142,6 +142,9 @@ pub enum KeyAction {
     Web {
         url: String,
     },
+    TextInput {
+        text: String,
+    },
     Photo,
     Immich {
         album: String,
@@ -200,6 +203,15 @@ pub fn shortcut_keys(s: &str) -> Option<Vec<u16>> {
             }
         } else if part.len() == 1 && part.as_bytes()[0].is_ascii_alphanumeric() {
             part.as_bytes()[0] as u16
+        } else if let Some(vk) = match part.as_str() {
+            "ENTER" => Some(0x0D),
+            "TAB" => Some(0x09),
+            "ESCAPE" => Some(0x1B),
+            "SPACE" => Some(0x20),
+            "BACKSPACE" => Some(0x08),
+            _ => None,
+        } {
+            vk
         } else {
             let n: u16 = part.strip_prefix('F')?.parse().ok()?;
             if !(1..=12).contains(&n) {
@@ -207,12 +219,16 @@ pub fn shortcut_keys(s: &str) -> Option<Vec<u16>> {
             }
             0x6F + n
         };
-        if keys.contains(&vk) {
+        if keys.contains(&vk) || keys.len() >= 4 {
             return None;
         }
         keys.push(vk);
     }
-    Some(keys)
+    (!keys.is_empty()).then_some(keys)
+}
+
+pub fn valid_input_text(text: &str) -> bool {
+    !text.is_empty() && text.chars().count() <= 512 && !text.chars().any(char::is_control)
 }
 
 impl DeckLayout {
@@ -258,6 +274,7 @@ impl DeckLayout {
                             k.action,
                             KeyAction::Immich { .. }
                                 | KeyAction::Web { .. }
+                                | KeyAction::TextInput { .. }
                                 | KeyAction::Photo
                                 | KeyAction::Sensor { .. }
                                 | KeyAction::Weather { .. }
@@ -308,9 +325,14 @@ impl DeckLayout {
                         return Err("이미지 이름 오류 / bad image name".into());
                     }
                 }
+                if let KeyAction::TextInput { text } = &k.action {
+                    if !valid_input_text(text) {
+                        return Err("텍스트는 1~512자, 제어문자 없이 입력해 주세요".into());
+                    }
+                }
                 if let KeyAction::Hotkey { shortcut } = &k.action {
-                    if p.program.is_none() || shortcut.len() > 40 || shortcut_keys(shortcut).is_none() {
-                        return Err(format!("{}: 앱 프로필에서 C 또는 Ctrl+Shift+F1 형식의 단축키를 지정해 주세요", k.label));
+                    if shortcut.len() > 40 || shortcut_keys(shortcut).is_none() {
+                        return Err(format!("{}: C 또는 Ctrl+Shift+F1 형식의 단축키를 지정해 주세요", k.label));
                     }
                 }
                 if let KeyAction::Ha { domain, service, entity_id } = &k.action {

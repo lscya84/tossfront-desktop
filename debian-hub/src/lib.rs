@@ -286,7 +286,7 @@ impl Hub {
             | KeyAction::Sensor { .. }
             | KeyAction::Weather { .. }
             | KeyAction::Metric { .. } => Ok(()),
-            KeyAction::Hotkey { .. } => {
+            KeyAction::Hotkey { .. } | KeyAction::TextInput { .. } => {
                 let pcs = self.connected();
                 let [(fingerprint, _)] = pcs.as_slice() else { bail!("PC 한 대만 연결해 주세요 / connect exactly one PC") };
                 let mut events = self.shared.events.subscribe();
