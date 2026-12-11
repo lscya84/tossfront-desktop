@@ -76,7 +76,7 @@ const needsHubUpdate = () => layout && hubDeckSchema !== null && layout.version 
 
 function markDirty() {
   dirty = true;
-  layout.version = layout.pages.some((p) => p.id.startsWith("page-")) ? 3 : layout.pages.some((p) => p.keys.some((k) => k.width || k.height || k.appearance || ["photo","immich"].includes(k.action.type) || readOnly(k.action))) ? 2 : 1;
+  layout.version = layout.pages.some((p) => p.id.startsWith("page-")) ? 3 : layout.pages.some((p) => p.keys.some((k) => k.width || k.height || k.appearance || ["photo","immich","web"].includes(k.action.type) || readOnly(k.action))) ? 2 : 1;
   $("save").disabled = !connected || needsHubUpdate();
   say(needsHubUpdate() ? "2호기 수신기를 업데이트해 주세요" : "저장하지 않은 변경이 있어요");
 }
@@ -824,7 +824,7 @@ function renderSwatches() {
 function actionKind(a) {
   if (!a || a.type === "none") return "none";
   if (a.type === "metric") return a.metric;
-  if (["photo","immich"].includes(a.type)) return a.type;
+  if (["photo","immich","web"].includes(a.type)) return a.type;
   if (["ha", "sensor", "weather", "hotkey"].includes(a.type)) return a.type;
   const k = a.action.kind;
   return { run: "run", media_key: "media", volume: "volume", sleep: "sleep", lock: "lock" }[k] || "none";
@@ -837,6 +837,8 @@ function renderAction() {
     option.hidden = !canAddAction(option.value) && option.value !== kind;
   }
   $("act").value = kind;
+  $("f-web").hidden = kind !== "web";
+  if (kind === "web") { $("web-url").value = key.action.url; $("web-icon-url").value = ""; }
   $("appearance").hidden = readOnly(key.action) || kind === "immich";
   $("f-immich").hidden = kind !== "immich";
   if (kind === "immich") $("immich-album").value = key.action.album;
@@ -860,6 +862,7 @@ function setAction(kind) {
   const control = entities.find((e) => SERVICES[e.domain]);
   if (["sensor", "weather"].includes(kind) && !sensor) { renderAction(); return say("Home Assistant 센서를 먼저 불러와 주세요", true); }
   key.action = METRICS[kind] ? { type: "metric", metric: kind } : {
+    web: { type:"web", url:"" },
     photo: { type:"photo" },
     immich: { type:"immich", album:"" },
     weather: sensor ? { type: "weather", entity_id: sensor.entity_id } : { type: "none" },
@@ -1404,4 +1407,18 @@ $("immich-connect").onclick = async () => {
     say("앨범 접근 확인 완료 · 저장하면 2호기에 표시됩니다");
   } catch (error) { say(String(error), true); }
   finally { $("immich-connect").disabled = false; }
+};
+
+$("web-url").oninput = () => {
+  const key = sel();
+  if (key?.action.type === "web") { key.action.url = $("web-url").value; markDirty(); }
+};
+$("web-icon-fetch").onclick = async () => {
+  const id = selId;
+  try {
+    const data = await invoke("fetch_web_icon", {address:$("web-url").value,iconAddress:$("web-icon-url").value || null});
+    if (selId !== id) return;
+    const bytes = Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
+    await takeImage(new Blob([bytes], {type:"image/png"}));
+  } catch (error) { say(String(error), true); }
 };

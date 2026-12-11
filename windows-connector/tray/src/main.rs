@@ -379,6 +379,7 @@ fn main() {
             editor::pick_program,
             editor::exe_icon,
             editor::configure_immich,
+            editor::fetch_web_icon,
         ])
         .setup(move |app| {
             let agent = tauri::async_runtime::block_on(async { Agent::start(paths) })?;

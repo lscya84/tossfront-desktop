@@ -92,6 +92,28 @@ pub async fn deck_save(
         return Err("2호기 수신기를 업데이트해 주세요".into());
     }
     layout.validate()?;
+    let web_commands = layout
+        .pages
+        .iter()
+        .flat_map(|p| &p.keys)
+        .filter_map(|k| match &k.action {
+            KeyAction::Web { url } => Some((k, url)),
+            _ => None,
+        })
+        .map(|(k, url)| {
+            if !k.id.starts_with(KEY_PREFIX) {
+                return Err("잘못된 웹 버튼 ID".into());
+            }
+            let url = web_url(url)?;
+            let windows = std::env::var_os("SystemRoot").ok_or("Windows 경로를 확인할 수 없습니다")?;
+            Ok(CommandEntry {
+                name: k.id.clone(),
+                label: Some(k.label.clone()),
+                program: std::path::PathBuf::from(windows).join("explorer.exe").to_string_lossy().into_owned(),
+                args: vec![url.to_string()],
+            })
+        })
+        .collect::<Result<Vec<_>, String>>()?;
     let presentmon_path =
         presentmon_path.map(|path| std::path::PathBuf::from(path.trim().trim_matches('"'))).filter(|path| !path.as_os_str().is_empty());
     if presentmon_path.as_ref().is_some_and(|path| {
@@ -147,6 +169,7 @@ pub async fn deck_save(
                 })
                 .collect();
             c.commands.retain(|e| !e.name.starts_with(KEY_PREFIX));
+            c.commands.extend(web_commands);
             for p in programs.iter().filter(|p| run_keys.contains(&p.key.as_str())) {
                 c.commands.push(CommandEntry {
                     name: p.key.clone(),
@@ -295,4 +318,40 @@ pub async fn configure_immich(url: String, api_key: String, album: String, state
         HubReply::Ok => Ok(()),
         _ => Err("Immich 설정을 저장하지 못했습니다".into()),
     }
+}
+
+fn web_url(value: &str) -> Result<url::Url, String> {
+    let url = url::Url::parse(value.trim()).map_err(|_| "웹 주소를 확인해 주세요".to_string())?;
+    if !matches!(url.scheme(), "https" | "http") || !url.has_host() || !url.username().is_empty() || url.password().is_some() || value.len() > 2048 {
+        return Err("HTTP 또는 HTTPS 웹 주소만 사용할 수 있습니다".into());
+    }
+    Ok(url)
+}
+
+#[tauri::command]
+pub async fn fetch_web_icon(address: String, icon_address: Option<String>) -> Result<String, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        use base64::Engine;
+        use std::io::Read;
+        let site = web_url(&address)?;
+        let icon = match icon_address.filter(|s| !s.trim().is_empty()) {
+            Some(s) => web_url(&s)?,
+            None => site.join("/favicon.ico").map_err(|e| e.to_string())?,
+        };
+        let response = ureq::AgentBuilder::new()
+            .redirects(0)
+            .timeout(std::time::Duration::from_secs(6))
+            .build()
+            .get(icon.as_str())
+            .call()
+            .map_err(|_| "아이콘을 불러오지 못했습니다. 아이콘 URL을 직접 지정해 주세요".to_string())?;
+        let mut bytes = Vec::new();
+        response.into_reader().take(1024 * 1024 + 1).read_to_end(&mut bytes).map_err(|e| e.to_string())?;
+        if bytes.is_empty() || bytes.len() > 1024 * 1024 {
+            return Err("아이콘 크기가 올바르지 않습니다".into());
+        }
+        Ok(base64::engine::general_purpose::STANDARD.encode(bytes))
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

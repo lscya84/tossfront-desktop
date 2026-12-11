@@ -9,7 +9,7 @@ use tokio::net::UnixStream;
 use tokio_util::codec::{Framed, LinesCodec};
 use tossfront_hub::{local, Hub};
 
-mod ui;
+use tossfront_hub::ui;
 
 const HELP: &str = "tossfront-hub <명령 / command>
   serve [--listen 0.0.0.0:47820]   수신기 실행 / run the hub

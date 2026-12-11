@@ -29,3 +29,6 @@ tauri-plugin-notification = "2"
 tauri-plugin-dialog = "2"
 sha2.workspace = true
 ureq = { version = "2", default-features = false, features = ["tls", "json"] }
+
+url = "2"
+base64.workspace = true

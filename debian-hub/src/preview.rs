@@ -47,6 +47,7 @@ pub fn render(page: DeckPage) -> Result<HubReply> {
     let source =
         include_str!("../../Main.qml").replacen("    property bool previewMode: false", &format!("{injected}    property bool previewMode: true"), 1);
     let tmp = tempfile::tempdir()?;
+    crate::ui::write_weather_assets(tmp.path())?;
     std::fs::write(tmp.path().join("Main.qml"), source)?;
     let status = Command::new("timeout")
         .args(["6", "/usr/lib/qt6/bin/qmlscene", "Main.qml"])

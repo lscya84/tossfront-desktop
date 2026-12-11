@@ -6,6 +6,7 @@ pub mod local;
 pub mod update;
 
 mod preview;
+pub mod ui;
 
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
@@ -305,6 +306,7 @@ impl Hub {
                 .await
                 .context("단축키 응답 없음 / no hotkey response")?
             }
+            KeyAction::Web { .. } => self.send_command(Action::Run { name: key.to_owned() }, None).map(|_| ()),
             KeyAction::Pc { action } => self.send_command(action, None).map(|_| ()),
             KeyAction::Ha { domain, service, entity_id } => {
                 let cfg = self.shared.ha.lock().unwrap().clone();

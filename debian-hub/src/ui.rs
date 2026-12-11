@@ -11,6 +11,18 @@ pub fn adapter_source() -> String {
 
 pub const LAUNCHER: &str = include_str!("../../Main.qml");
 
+pub fn write_weather_assets(directory: &Path) -> Result<()> {
+    for (name, bytes) in [
+        ("sunny.gif", &include_bytes!("../../assets/weather/sunny.gif")[..]),
+        ("cloudy.gif", &include_bytes!("../../assets/weather/cloudy.gif")[..]),
+        ("rain.gif", &include_bytes!("../../assets/weather/rain.gif")[..]),
+        ("snow.gif", &include_bytes!("../../assets/weather/snow.gif")[..]),
+    ] {
+        fs::write(directory.join(name), bytes)?;
+    }
+    Ok(())
+}
+
 pub fn install() -> Result<()> {
     let home = dirs::home_dir().context("No home directory for the embedded UI")?;
     install_at(&home.join(".local/share/tossfront-hub/ui"), env!("CARGO_PKG_VERSION"))
@@ -26,6 +38,7 @@ fn install_at(root: &Path, version: &str) -> Result<()> {
         fs::write(&file, source)?;
         fs::rename(file, directory.join(name))?;
     }
+    write_weather_assets(&directory)?;
     let link = staging.path().join("current");
     symlink(version, &link)?;
     fs::rename(link, root.join("current"))?;
@@ -47,6 +60,7 @@ mod tests {
         assert_eq!(fs::read_to_string(root.join("current/Main.qml"))?, LAUNCHER);
         assert_eq!(fs::read_to_string(root.join("current/hub_ui.py"))?, ADAPTER.replace("@TOSSFRONT_UI_VERSION@", env!("CARGO_PKG_VERSION")));
         assert!(root.join("0.6.1/Main.qml").is_file());
+        assert!(fs::read(root.join("current/rain.gif"))?.starts_with(b"GIF89a"));
         Ok(())
     }
 }

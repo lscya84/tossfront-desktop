@@ -139,6 +139,9 @@ pub enum KeyAction {
     Hotkey {
         shortcut: String,
     },
+    Web {
+        url: String,
+    },
     Photo,
     Immich {
         album: String,
@@ -254,6 +257,7 @@ impl DeckLayout {
                         || matches!(
                             k.action,
                             KeyAction::Immich { .. }
+                                | KeyAction::Web { .. }
                                 | KeyAction::Photo
                                 | KeyAction::Sensor { .. }
                                 | KeyAction::Weather { .. }

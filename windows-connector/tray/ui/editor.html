@@ -179,7 +179,7 @@
             <select id="act">
               <option value="none">없음</option>
               <option value="hotkey" id="act-hotkey">앱 단축키</option>
-              <option value="run">PC 프로그램 실행</option>
+              <option value="web">웹페이지 열기</option><option value="run">PC 프로그램 실행</option>
               <option value="media">미디어</option>
               <option value="volume">볼륨</option>
               <option value="sleep">PC 절전</option>
@@ -196,6 +196,11 @@
           </div>
           <div id="f-hotkey" class="fields" hidden>
             <label class="row">키 조합 <input id="shortcut" placeholder="예: C 또는 Ctrl+Shift+F1" maxlength="40" spellcheck="false"></label>
+          </div>
+          <div id="f-web" class="fields" hidden>
+            <input id="web-url" type="url" placeholder="웹페이지 주소">
+            <input id="web-icon-url" type="url" placeholder="고해상도 아이콘 주소 (선택)">
+            <button id="web-icon-fetch">사이트 아이콘 가져오기</button>
           </div>
           <div id="f-run" class="fields" hidden>
             <div class="row"><input id="prog" placeholder="프로그램 경로" spellcheck="false"><button id="browse">찾아보기</button></div>
