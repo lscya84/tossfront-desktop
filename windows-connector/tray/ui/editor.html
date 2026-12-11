@@ -48,6 +48,13 @@
       </div>
 
       <div class="card fields">
+        <div class="row"><select id="manual-pages" aria-label="용도별 페이지"></select><button id="page-add">페이지 추가</button></div>
+        <div class="row" id="page-edit" hidden>
+          <input id="page-name" aria-label="페이지 이름" maxlength="24">
+          <button id="page-up" aria-label="앞으로">↑</button><button id="page-down" aria-label="뒤로">↓</button>
+        </div>
+      </div>
+      <div class="card fields">
         <div class="row">
           <label for="profiles">앱 프로필</label>
           <select id="profiles" aria-label="앱 프로필"></select>

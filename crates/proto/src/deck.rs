@@ -23,7 +23,7 @@ fn one() -> u32 {
 impl Default for DeckLayout {
     fn default() -> Self {
         Self {
-            version: 2,
+            version: 3,
             pages: vec![
                 DeckPage { id: "deck".into(), name: "스트림덱".into(), program: None, columns: 4, rows: 3, keys: vec![] },
                 DeckPage { id: "home".into(), name: "스마트홈".into(), program: None, columns: 3, rows: 3, keys: vec![] },
@@ -204,14 +204,16 @@ pub fn shortcut_keys(s: &str) -> Option<Vec<u16>> {
 impl DeckLayout {
     /// 저장 전 검사 / Validate before saving.
     pub fn validate(&self) -> Result<(), String> {
-        if !(1..=2).contains(&self.version) {
+        if !(1..=3).contains(&self.version) {
             return Err("지원하지 않는 배치 형식".into());
         }
         let mut ids = std::collections::HashSet::new();
         let mut pages = std::collections::HashSet::new();
         let mut programs = std::collections::HashSet::new();
         for p in &self.pages {
-            if !pages.insert(&p.id) || matches!(p.id.as_str(), "deck" | "home") == p.program.is_some() {
+            let built_in = matches!(p.id.as_str(), "deck" | "home");
+            let manual = self.version >= 3 && p.id.strip_prefix("page-").is_some_and(|id| id.len() == 8 && id.bytes().all(|b| b.is_ascii_hexdigit()));
+            if !pages.insert(&p.id) || (p.program.is_none() && !built_in && !manual) || (p.program.is_some() && (built_in || manual)) {
                 return Err("덱 프로필 ID 오류 / invalid deck profile ID".into());
             }
             if let Some(program) = &p.program {

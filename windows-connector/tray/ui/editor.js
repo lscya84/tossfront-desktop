@@ -76,7 +76,7 @@ const needsHubUpdate = () => layout && hubDeckSchema !== null && layout.version 
 
 function markDirty() {
   dirty = true;
-  layout.version = layout.pages.some((p) => p.keys.some((k) => k.width || k.height || k.appearance || readOnly(k.action))) ? 2 : 1;
+  layout.version = layout.pages.some((p) => p.id.startsWith("page-")) ? 3 : layout.pages.some((p) => p.keys.some((k) => k.width || k.height || k.appearance || readOnly(k.action))) ? 2 : 1;
   $("save").disabled = !connected || needsHubUpdate();
   say(needsHubUpdate() ? "2호기 수신기를 업데이트해 주세요" : "저장하지 않은 변경이 있어요");
 }
@@ -117,6 +117,7 @@ function renderAll() {
   $("ha").hidden = pageId !== "home";
   const p = page();
   renderProfiles();
+  renderManualPages();
   $("profile-fields").hidden = p.program === undefined;
   $("profile-program").textContent = p.program || "";
   $("act-hotkey").disabled = p.program === undefined;
@@ -124,6 +125,49 @@ function renderAll() {
   $("rows").value = p.rows;
   renderGrid();
 }
+
+function manualPages() {
+  return layout.pages.filter((p) => !p.program && p.id.startsWith("page-"));
+}
+function renderManualPages() {
+  const extras = manualPages();
+  const current = extras.indexOf(page());
+  $("manual-pages").replaceChildren(new Option("용도별 페이지", ""), ...extras.map((p) => new Option(p.name,p.id)));
+  $("manual-pages").value = current >= 0 ? pageId : "";
+  $("page-edit").hidden = current < 0;
+  $("page-add").disabled = extras.length >= 4;
+  if (current < 0) return;
+  $("page-name").value = page().name;
+  $("page-up").disabled = current === 0;
+  $("page-down").disabled = current === extras.length - 1;
+}
+$("manual-pages").onchange = () => { if ($("manual-pages").value) choosePage($("manual-pages").value); };
+$("page-add").onclick = () => {
+  if (!layout || manualPages().length >= 4) return;
+  const id = "page-" + newId().slice(2);
+  layout.pages.push({id,name:"새 페이지",columns:4,rows:3,keys:[]});
+  choosePage(id);
+  markDirty();
+  $("page-name").focus();
+};
+$("page-name").onchange = () => {
+  page().name = $("page-name").value.trim() || "새 페이지";
+  markDirty();
+  renderAll();
+};
+function reorderPage(delta) {
+  const extras = manualPages();
+  const current = extras.indexOf(page());
+  const other = extras[current + delta];
+  if (current < 0 || !other) return;
+  const from = layout.pages.indexOf(page());
+  const to = layout.pages.indexOf(other);
+  [layout.pages[from], layout.pages[to]] = [layout.pages[to], layout.pages[from]];
+  markDirty();
+  renderAll();
+}
+$("page-up").onclick = () => reorderPage(-1);
+$("page-down").onclick = () => reorderPage(1);
 
 function renderProfiles() {
   $("profiles").replaceChildren(
@@ -388,7 +432,7 @@ function renderDevicePreview(p, cells) {
   grid.style.setProperty("--widget-row", side + caption + "px");
   grid.style.setProperty("--widget-font", Math.max(17, side * 0.15) + "px");
   grid.style.setProperty("--widget-value-font", Math.max(17, side * 0.20) + "px");
-  $("edit-title").textContent = $("preview-title").textContent = p.id === "home" ? "스마트홈" : p.program || "스트림덱";
+  $("edit-title").textContent = $("preview-title").textContent = p.id === "home" ? "스마트홈" : p.program || p.name || "스트림덱";
   grid.replaceChildren(...cells.map((cell) => {
     const copy = cell.cloneNode(true);
     copy.querySelectorAll(".resize-handle, .resize-outline").forEach((el) => el.remove());

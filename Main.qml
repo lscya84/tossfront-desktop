@@ -153,7 +153,10 @@ Window {
         return hubLayout.pages.find(p => p.program && p.program.toLowerCase() === exe.toLowerCase()) || null
     }
     readonly property var hubDeckPage: appDeckPage || hubPage("deck")
-    readonly property var hubHomePage: hubPage("home")
+    readonly property var manualPages: hubLayout && hubLayout.pages ? hubLayout.pages.filter(p => !p.program && p.id.startsWith("page-")) : []
+    readonly property var screenNames: ["스트림덱", "스마트홈"].concat(manualPages.map(p => p.name))
+    onScreenNamesChanged: if (homePage >= screenNames.length) homePage = 0
+    readonly property var hubHomePage: homePage <= 1 ? hubPage("home") : (manualPages[homePage - 2] || null)
     readonly property bool useHubDeck: !!appDeckPage || (!!hubDeckPage && (hub.layout_saved || hubDeckPage.keys.length > 0))
     readonly property bool useHubHome: !!hubHomePage && (hub.layout_saved || hubHomePage.keys.length > 0)
     property string pressedKey: ""
@@ -238,8 +241,13 @@ Window {
         onTriggered: root.saver = true
     }
     onPcConnectedChanged: {
-        if (pcConnected) pcOfflineSwitch.stop()
-        else pcOfflineSwitch.restart()
+        if (pcConnected) {
+            pcOfflineSwitch.stop()
+            root.saver = false
+            if (!activity.active) idleDelay.restart()
+        } else {
+            pcOfflineSwitch.restart()
+        }
     }
     Timer {
         id: pcOfflineSwitch
@@ -563,7 +571,7 @@ Window {
                         x: -root.homePage * homeViewport.width
                         Behavior on x { NumberAnimation { duration: 240; easing.type: Easing.OutCubic } }
                         Repeater {
-                            model: ["스트림덱", "스마트홈"]
+                            model: root.screenNames
                             delegate: Item {
                                 required property string modelData
                                 width: homeViewport.width; height: homeViewport.height
@@ -697,7 +705,7 @@ Window {
             }
             Item {
                 id: homeSection
-                visible: root.page === "" && root.homePage === 1
+                visible: root.page === "" && root.homePage >= 1
                 width: parent.width
                 height: root.useHubHome ? homeGrid.height : 240
                 HubGrid {
@@ -800,7 +808,7 @@ Window {
             const dy = mouse.y - startY
             if (Math.abs(dx) >= 70 && Math.abs(dx) > Math.abs(dy)) {
                 swiped = true
-                root.homePage = dx < 0 ? 1 : 0
+                root.homePage = Math.max(0, Math.min(root.screenNames.length - 1, root.homePage + (dx < 0 ? 1 : -1)))
             } else if (Math.abs(dx) > 24 || Math.abs(dy) > 24) swiped = true
         }
         onClicked: (mouse) => { mouse.accepted = swiped }
@@ -896,7 +904,7 @@ Window {
             anchors.right: powerKey.left
             y: 38; spacing: 0
             Repeater {
-                model: ["스트림덱", "스마트홈"]
+                model: root.screenNames
                 delegate: Item {
                     required property int index
                     required property string modelData
