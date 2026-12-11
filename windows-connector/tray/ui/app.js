@@ -41,7 +41,7 @@ function renderStatus(s) {
   const [label, cls] = STATE[s.state] || ["—", ""];
   $("state").textContent = label;
   $("state").className = "state " + cls;
-  $("hub").textContent = s.hub_name || "—";
+  $("hub").textContent = [s.hub_name || "—", s.update_notice].filter(Boolean).join(" · ");
   $("latency").textContent = s.state === "connected" && s.latency_ms != null ? `${s.latency_ms}ms` : "—";
   $("enc").textContent = s.encrypted ? "사용 중" : "—";
   const m = s.state === "connected" && s.active ? s.metrics : null;

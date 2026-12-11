@@ -12,6 +12,8 @@ use toss_proto::deck::HaEntity;
 
 /// 버튼으로 쓸 만한 도메인 / Domains worth putting on a key.
 const DOMAINS: &[&str] = &[
+    "sensor",
+    "weather",
     "light",
     "switch",
     "fan",
@@ -44,6 +46,8 @@ struct HaFile {
 /// 덱 타일에 보여줄 상태 / State shown on a deck tile.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct TileState {
+    pub temperature: Option<f64>,
+    pub unit: Option<String>,
     pub state: String,
     pub name: String,
 }
@@ -122,6 +126,7 @@ impl HaConfig {
                     entity_id: s.entity_id,
                     domain,
                     state: s.state,
+                    unit: s.attributes.unit_of_measurement,
                 })
             })
             .collect();
@@ -137,7 +142,7 @@ impl HaConfig {
             .filter(|s| wanted.binary_search(&s.entity_id).is_ok())
             .map(|s| {
                 let name = s.attributes.friendly_name.unwrap_or_else(|| s.entity_id.clone());
-                (s.entity_id, TileState { state: s.state, name })
+                (s.entity_id, TileState { state: s.state, name, unit: s.attributes.unit_of_measurement.or(s.attributes.temperature_unit), temperature: s.attributes.temperature })
             })
             .collect())
     }
@@ -171,6 +176,9 @@ struct RawState {
 
 #[derive(Deserialize, Default)]
 struct RawAttrs {
+    unit_of_measurement: Option<String>,
+    temperature: Option<f64>,
+    temperature_unit: Option<String>,
     friendly_name: Option<String>,
 }
 

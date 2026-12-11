@@ -29,6 +29,8 @@ const DOMAIN_NAMES = {
   vacuum: "청소기", humidifier: "가습기", siren: "사이렌",
 };
 
+const METRICS = {cpu:"CPU", gpu:"GPU", ram:"RAM", fps:"FPS", system:"PC 성능 통합", clock:"시계", date:"날짜"};
+const readOnly = (action) => ["sensor", "weather", "metric"].includes(action.type);
 let layout = null;
 let hubImages = new Set();
 const imgs = new Map(); // sha → { data, url }
@@ -69,10 +71,14 @@ function say(text, bad = false) {
   $("msg").className = "msg" + (bad ? " bad" : "");
 }
 
+let hubDeckSchema = null;
+const needsHubUpdate = () => layout && hubDeckSchema !== null && layout.version > hubDeckSchema;
+
 function markDirty() {
   dirty = true;
-  $("save").disabled = !connected;
-  say("저장하지 않은 변경이 있어요");
+  layout.version = layout.pages.some((p) => p.keys.some((k) => k.width || k.height || k.appearance || readOnly(k.action))) ? 2 : 1;
+  $("save").disabled = !connected || needsHubUpdate();
+  say(needsHubUpdate() ? "2호기 수신기를 업데이트해 주세요" : "저장하지 않은 변경이 있어요");
 }
 
 async function imageUrl(sha) {
@@ -202,9 +208,145 @@ function fitGrid() {
   const stage = document.querySelector(".stage");
   const w = stage.clientWidth - 48;
   const h = stage.clientHeight - 48;
-  const perRow = h / p.rows; // 칸 + 이름 줄 / slot + caption
-  const cell = Math.min(w / p.columns, perRow / 1.25);
-  $("grid").style.width = Math.max(200, cell * p.columns) + "px";
+  const grid = $("grid");
+  const gap = 12;
+  const caption = 15;
+  const side = Math.max(24, Math.min((w - gap * (p.columns - 1)) / p.columns, (h - p.rows * caption - gap * (p.rows - 1)) / p.rows));
+  grid.style.width = side * p.columns + gap * (p.columns - 1) + "px";
+  grid.style.setProperty("--widget-row", side + caption + "px");
+  grid.style.setProperty("--widget-font", Math.max(9, side * 0.15) + "px");
+  grid.style.setProperty("--widget-value-font", Math.max(9, side * 0.20) + "px");
+}
+
+const fonts = {pretendard:"Pretendard, sans-serif", sans:"sans-serif", mono:"monospace", noto_sans_kr:'"Noto Sans CJK KR", "Noto Sans KR", sans-serif', noto_serif_kr:'"Noto Serif CJK KR", "Noto Serif KR", serif', noto_mono_kr:'"Noto Sans Mono CJK KR", "Noto Sans Mono CJK KR", monospace'};
+const styles = ["caption","shape","border","transparent","font","size","bold","color"];
+function appearance(key) {
+  return key.appearance || {caption:key.image ? (key.show_label ? "below" : "hidden") : "inside", shape:"rounded", border:false, transparent:false, font:"pretendard", size:17, bold:true, color:"#191f28"};
+}
+for (const name of styles) {
+  $("style-" + name).onchange = () => {
+    const key = sel();
+    if (!key) return;
+    const input = $("style-" + name);
+    const value = input.type === "checkbox" ? input.checked : input.type === "number" ? Math.max(12, Math.min(36, Number(input.value))) : input.value;
+    key.appearance = { ...appearance(key), [name]: value };
+    if (input.type === "number") input.value = value;
+    markDirty();
+    renderGrid();
+  };
+}
+
+function occupied(k, cols, rows) {
+  const w = k.width || 1;
+  const h = k.height || 1;
+  if (k.slot < 0 || k.slot % cols + w > cols || Math.floor(k.slot / cols) + h > rows) return [];
+  return Array.from({ length: w * h }, (_, i) => k.slot + Math.floor(i / w) * cols + i % w);
+}
+
+function fits(keys, cols, rows) {
+  const cells = new Set();
+  for (const k of keys) {
+    const slots = occupied(k, cols, rows);
+    if (!slots.length || slots.some((slot) => cells.has(slot))) return false;
+    slots.forEach((slot) => cells.add(slot));
+  }
+  return true;
+}
+
+const weatherIcons = {sunny:"☀", cloudy:"☁", partlycloudy:"⛅", rainy:"☂", pouring:"☂", snowy:"❄", "snowy-rainy":"❄", lightning:"ϟ", "lightning-rainy":"ϟ", "clear-night":"☾", fog:"≋", windy:"≋", "windy-variant":"≋"};
+const widgetIcons = {clock:"◷", date:"▦", sensor:"◉", ha:"⏻"};
+function widgetGraphic(kind, state, sample = false) {
+  if (["cpu","gpu","ram","fps"].includes(kind)) {
+    const graph = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    graph.setAttribute("viewBox", "0 0 80 20");
+    graph.classList.add("widget-spark");
+    const line = document.createElementNS(graph.namespaceURI, "polyline");
+    if (!sample) return null;
+    line.setAttribute("points", {cpu:"0,16 10,13 19,15 29,6 40,12 50,8 60,10 70,4 80,7", gpu:"0,17 12,17 22,9 34,5 48,8 59,5 68,9 80,4", ram:"0,14 12,14 24,11 35,11 47,8 59,8 70,6 80,6", fps:"0,12 10,6 20,10 30,4 40,7 50,5 60,9 70,5 80,8"}[kind]);
+    graph.append(line);
+    return graph;
+  }
+  const symbol = kind === "weather" ? weatherIcons[state] || "◇" : widgetIcons[kind];
+  if (!symbol) return null;
+  const icon = document.createElement("span");
+  icon.className = "widget-symbol";
+  icon.setAttribute("aria-hidden", "true");
+  icon.textContent = symbol;
+  return icon;
+}
+const samples = {none:"＋", run:"▣", ha:"켜짐", sensor:"24.3 °C", weather:"맑음 · 19 °C", cpu:"24%", gpu:"56%", ram:"62%", fps:"120 FPS", system:"CPU 24% · GPU 56%\nRAM 62% · FPS 120", clock:"13:57", date:"12.11"};
+for (const widget of $("widgets").querySelectorAll("[data-widget]")) {
+  const thumbnail = document.createElement("span");
+  thumbnail.className = "widget-thumbnail";
+  thumbnail.setAttribute("aria-hidden", "true");
+  if (widget.dataset.widget === "system") {
+    for (const entry of [["CPU", "24%"], ["GPU", "56%"], ["RAM", "62%"], ["FPS", "120"]]) {
+      const stat = document.createElement("span");
+      const label = document.createElement("small");
+      label.textContent = entry[0];
+      const value = document.createElement("strong");
+      value.textContent = entry[1];
+      stat.append(label, value);
+      thumbnail.append(stat);
+    }
+  } else {
+    const graphic = widgetGraphic(widget.dataset.widget, "sunny", true);
+    if (graphic) thumbnail.append(graphic);
+    thumbnail.append(document.createTextNode(samples[widget.dataset.widget]));
+  }
+  widget.prepend(thumbnail);
+  widget.ondragstart = (event) => event.dataTransfer.setData("application/x-toss-widget", widget.dataset.widget);
+}
+
+function resizeHandle(key, cell) {
+  const handle = document.createElement("button");
+  handle.type = "button";
+  handle.className = "resize-handle";
+  handle.setAttribute("aria-label", "카드 모서리에서 크기 조절");
+  handle.draggable = false;
+  handle.onclick = (event) => event.stopPropagation();
+  handle.ondragstart = (event) => event.preventDefault();
+  handle.onpointerdown = (event) => {
+    if (event.button !== 0) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const p = page();
+    const grid = $("grid");
+    const style = getComputedStyle(grid);
+    const stepX = (grid.clientWidth + parseFloat(style.columnGap)) / p.columns;
+    const stepY = parseFloat(style.gridAutoRows) + parseFloat(style.rowGap);
+    const start = { x: event.clientX, y: event.clientY, width: key.width || 1, height: key.height || 1 };
+    let candidate = { ...key };
+    let valid = true;
+    const outline = document.createElement("div");
+    outline.className = "resize-outline";
+    cell.append(outline);
+    handle.setPointerCapture(event.pointerId);
+    handle.onpointermove = (move) => {
+      candidate.width = Math.max(1, Math.min(p.columns - key.slot % p.columns, start.width + Math.round((move.clientX - start.x) / stepX)));
+      candidate.height = Math.max(1, Math.min(p.rows - Math.floor(key.slot / p.columns), start.height + Math.round((move.clientY - start.y) / stepY)));
+      valid = fits(p.keys.map((item) => item.id === key.id ? candidate : item), p.columns, p.rows);
+      outline.style.width = (cell.offsetWidth + (candidate.width - start.width) * stepX) + "px";
+      outline.style.height = (cell.offsetHeight + (candidate.height - start.height) * stepY) + "px";
+      outline.classList.toggle("invalid", !valid);
+    };
+    const finish = (commit) => {
+      handle.onpointermove = handle.onpointerup = handle.onpointercancel = handle.onlostpointercapture = null;
+      outline.remove();
+      if (!commit) return;
+      if (!valid) return say("카드가 겹칩니다. 빈 칸 쪽으로 크기를 조절해 주세요", true);
+      for (const dim of ["width", "height"]) {
+        if (candidate[dim] > 1) key[dim] = candidate[dim];
+        else delete key[dim];
+        $("widget-" + dim).value = key[dim] || 1;
+      }
+      if (start.width !== (key.width || 1) || start.height !== (key.height || 1)) markDirty();
+      renderGrid();
+    };
+    handle.onpointerup = () => finish(true);
+    handle.onpointercancel = handle.onlostpointercapture = () => finish(false);
+  };
+  return handle;
 }
 
 async function renderGrid() {
@@ -215,8 +357,12 @@ async function renderGrid() {
   const cells = [];
   for (let slot = 0; slot < p.columns * p.rows; slot++) {
     const key = p.keys.find((k) => k.slot === slot);
+    if (!key && p.keys.some((k) => occupied(k, p.columns, p.rows).includes(slot))) continue;
     const cell = document.createElement("div");
+    cell.style.gridColumn = `${slot % p.columns + 1} / span ${key?.width || 1}`;
+    cell.style.gridRow = `${Math.floor(slot / p.columns) + 1} / span ${key?.height || 1}`;
     cell.className = "cell";
+    if (key?.width || key?.height) cell.classList.add("expanded");
     const box = document.createElement("div");
     box.className = "slot";
     box.dataset.slot = slot;
@@ -227,7 +373,45 @@ async function renderGrid() {
       box.classList.toggle("sel", key.id === selId);
       box.draggable = true;
       box.dataset.key = key.id;
-      if (key.image) {
+      if (readOnly(key.action)) {
+        const sensor = entities.find((e) => e.entity_id === key.action.entity_id);
+        const value = document.createElement("span");
+        value.className = "t";
+        value.textContent = sensor && !["unknown", "unavailable"].includes(sensor.state) ? [sensor.state, sensor.unit].filter(Boolean).join(" ") : "—";
+        if (key.action.type === "metric") {
+          if (key.action.metric === "clock") value.textContent = new Date().toLocaleTimeString("ko-KR", { hour:"2-digit", minute:"2-digit", hour12:false });
+          else if (key.action.metric === "date") value.textContent = new Date().toLocaleDateString("ko-KR");
+          else if (key.action.metric === "system") value.textContent = "CPU —   GPU —\nRAM —   FPS —";
+        }
+        box.classList.add("sensor");
+        const graphic = widgetGraphic(key.action.metric || key.action.type, sensor?.state);
+        if (graphic) box.append(graphic);
+        const available = value.textContent !== "—";
+        const expanded = key.width || key.height;
+        if (expanded && !key.appearance) {
+          const title = document.createElement("span");
+          title.textContent = key.label || sensor?.name || "위젯";
+          box.append(title);
+        }
+        if (key.action.metric === "system") {
+          const metrics = document.createElement("div");
+          metrics.className = "system-preview";
+          metrics.dataset.columns = key.width >= 4 ? "4" : key.height >= 4 && !key.width ? "1" : "2";
+          for (const name of ["CPU", "GPU", "RAM", "FPS"]) {
+            const item = document.createElement("span");
+            item.textContent = name + " —";
+            metrics.append(item);
+          }
+          box.append(metrics);
+        } else {
+          box.append(value);
+        }
+        if (key.height > 1 && !available) {
+          const hint = document.createElement("span");
+          hint.textContent = "값 없음";
+          box.append(hint);
+        }
+      } else if (key.image) {
         const img = document.createElement("img");
         img.alt = key.label;
         imageUrl(key.image).then((u) => (img.src = u)).catch(() => {});
@@ -243,6 +427,28 @@ async function renderGrid() {
       }
       box.onclick = () => selectKey(key.id);
       box.ondragstart = (e) => e.dataTransfer.setData("text/plain", key.id);
+      if (key.appearance) {
+        const look = appearance(key);
+        box.style.background = look.transparent ? "transparent" : key.bg || "#FFFFFF";
+        box.style.borderRadius = {none:"0",rounded:"14px",circle:"50%"}[look.shape];
+        if (look.border) box.classList.add("card-border");
+        cap.textContent = look.caption === "below" ? key.label : "";
+        const existing = !readOnly(key.action) && !key.image ? box.querySelector(".t") : null;
+        if (existing) existing.remove();
+        if (look.caption === "inside" && key.label) {
+          const caption = document.createElement("span");
+          caption.className = key.image || readOnly(key.action) ? "inside-caption overlay" : "inside-caption";
+          caption.textContent = key.label;
+          box.append(caption);
+        }
+        for (const caption of [cap, box.querySelector(".inside-caption")].filter(Boolean)) {
+          caption.style.fontFamily = fonts[look.font];
+          caption.style.fontSize = Math.max(9, Math.round(look.size * 0.7)) + "px";
+          caption.style.fontWeight = look.bold ? "700" : "400";
+          caption.style.color = look.color;
+        }
+      }
+      if (key.id === selId) box.append(resizeHandle(key, cell));
     } else {
       box.textContent = "+";
       box.setAttribute("aria-label", "버튼 추가");
@@ -256,7 +462,16 @@ async function renderGrid() {
     box.ondrop = (e) => {
       e.preventDefault();
       box.classList.remove("over");
-      moveKey(e.dataTransfer.getData("text/plain"), slot);
+      const widget = e.dataTransfer.getData("application/x-toss-widget");
+      if (widget) {
+        if (key) return say("빈 칸에 위젯을 놓아 주세요", true);
+        if (["sensor", "weather"].includes(widget) && !entities.some((entity) => entity.domain === widget)) return say("Home Assistant를 연결하고 센서를 불러와 주세요", true);
+        addKey(slot);
+        setAction(widget);
+        renderGrid();
+      } else {
+        moveKey(e.dataTransfer.getData("text/plain"), slot);
+      }
     };
     cell.append(box, cap);
     cells.push(cell);
@@ -277,27 +492,26 @@ function moveKey(id, slot) {
   const key = p.keys.find((k) => k.id === id);
   if (!key || key.slot === slot) return;
   const other = p.keys.find((k) => k.slot === slot);
-  if (other) other.slot = key.slot;
+  const old = key.slot;
+  if (other) other.slot = old;
   key.slot = slot;
+  if (!fits(p.keys, p.columns, p.rows)) {
+    key.slot = old;
+    if (other) other.slot = slot;
+    return say("카드가 겹치거나 배열 밖으로 나갑니다", true);
+  }
   markDirty();
   renderGrid();
 }
 
 function resizeGrid(cols, rows) {
   const p = page();
-  const cells = cols * rows;
-  if (p.keys.length > cells) {
-    say(`버튼이 ${p.keys.length}개라 ${cols}×${rows}에 다 들어가지 않아요`, true);
+  const keys = p.keys.map((k) => ({ ...k, slot: Math.floor(k.slot / p.columns) * cols + k.slot % p.columns }));
+  if (p.keys.some((k) => k.slot % p.columns >= cols) || !fits(keys, cols, rows)) {
     renderAll();
-    return;
+    return say("카드를 옮기거나 줄인 뒤 배열을 줄여 주세요", true);
   }
-  const used = new Set(p.keys.filter((k) => k.slot < cells).map((k) => k.slot));
-  for (const k of p.keys.filter((k) => k.slot >= cells)) {
-    let s = 0;
-    while (used.has(s)) s++;
-    k.slot = s;
-    used.add(s);
-  }
+  p.keys = keys;
   p.columns = cols;
   p.rows = rows;
   markDirty();
@@ -305,6 +519,8 @@ function resizeGrid(cols, rows) {
 }
 
 // ---------- 오른쪽 설정 / inspector ----------
+$("back-widgets").onclick = () => selectKey(null);
+
 async function selectKey(id) {
   selId = id;
   const key = sel();
@@ -313,8 +529,14 @@ async function selectKey(id) {
   edit = null;
   if (layout) renderGrid();
   if (!key) return;
+  $("widget-width").value = key.width || 1;
+  $("widget-height").value = key.height || 1;
   $("label").value = key.label;
-  $("show-label").checked = key.show_label;
+  for (const [name, value] of Object.entries(appearance(key))) {
+    const input = $("style-" + name);
+    if (input.type === "checkbox") input.checked = value;
+    else input.value = value;
+  }
   setSeg("mask", key.mask || "rounded");
   renderSwatches();
   renderAction();
@@ -357,7 +579,8 @@ function renderSwatches() {
 
 function actionKind(a) {
   if (!a || a.type === "none") return "none";
-  if (a.type === "ha" || a.type === "hotkey") return a.type;
+  if (a.type === "metric") return a.metric;
+  if (["ha", "sensor", "weather", "hotkey"].includes(a.type)) return a.type;
   const k = a.action.kind;
   return { run: "run", media_key: "media", volume: "volume", sleep: "sleep", lock: "lock" }[k] || "none";
 }
@@ -366,7 +589,8 @@ function renderAction() {
   const key = sel();
   const kind = actionKind(key.action);
   $("act").value = kind;
-  for (const f of ["run", "media", "volume", "ha", "hotkey"]) $("f-" + f).hidden = kind !== f;
+  $("appearance").hidden = readOnly(key.action);
+  for (const f of ["run", "media", "volume", "ha", "hotkey"]) $("f-" + f).hidden = kind !== f && !(f === "ha" && ["sensor", "weather"].includes(kind));
   if (kind === "run") {
     const p = progs[key.id] || { program: "", args: [] };
     $("prog").value = p.program;
@@ -375,13 +599,18 @@ function renderAction() {
   if (kind === "hotkey") $("shortcut").value = key.action.shortcut;
   if (kind === "media") setSeg("media", key.action.action.key);
   if (kind === "volume") setSeg("volume", key.action.action.step);
-  if (kind === "ha") renderHaFields();
+  if (["ha", "sensor", "weather"].includes(kind)) renderHaFields();
 }
 
 function setAction(kind) {
   const key = sel();
   const pc = (action) => ({ type: "pc", action });
-  key.action = {
+  const sensor = entities.find((e) => e.domain === kind);
+  const control = entities.find((e) => SERVICES[e.domain]);
+  if (["sensor", "weather"].includes(kind) && !sensor) { renderAction(); return say("Home Assistant 센서를 먼저 불러와 주세요", true); }
+  key.action = METRICS[kind] ? { type: "metric", metric: kind } : {
+    weather: sensor ? { type: "weather", entity_id: sensor.entity_id } : { type: "none" },
+    sensor: sensor ? { type: "sensor", entity_id: sensor.entity_id } : { type: "none" },
     none: { type: "none" },
     hotkey: { type: "hotkey", shortcut: "" },
     run: pc({ kind: "run", name: key.id }),
@@ -389,21 +618,23 @@ function setAction(kind) {
     volume: pc({ kind: "volume", step: "up" }),
     sleep: pc({ kind: "sleep" }),
     lock: pc({ kind: "lock" }),
-    ha: entities.length
-      ? { type: "ha", domain: entities[0].domain, service: SERVICES[entities[0].domain][0][0], entity_id: entities[0].entity_id }
+    ha: control
+      ? { type: "ha", domain: control.domain, service: SERVICES[control.domain][0][0], entity_id: control.entity_id }
       : { type: "none" },
   }[kind];
   if (kind === "run" && !progs[key.id]) progs[key.id] = { program: "", args: [] };
   if (kind === "ha" && !entities.length) say("스마트홈 탭에서 Home Assistant를 먼저 연결해 주세요", true);
+  if ((METRICS[kind] || ["sensor", "weather"].includes(kind)) && !key.label) { key.label = METRICS[kind] || sensor.name; $("label").value = key.label; }
   markDirty();
   renderAction();
+  renderGrid();
 }
 
 function renderHaFields() {
   const key = sel();
   const select = $("entity");
   const groups = {};
-  for (const e of entities) (groups[e.domain] ||= []).push(e);
+  for (const e of entities.filter((item) => readOnly(key.action) ? item.domain === key.action.type : SERVICES[item.domain])) (groups[e.domain] ||= []).push(e);
   select.replaceChildren(
     ...Object.entries(groups).map(([d, list]) => {
       const g = document.createElement("optgroup");
@@ -417,14 +648,14 @@ function renderHaFields() {
       return g;
     }),
   );
-  if (key.action.type === "ha" && !entities.some((e) => e.entity_id === key.action.entity_id)) {
+  if (!entities.some((e) => e.entity_id === key.action.entity_id)) {
     const o = document.createElement("option");
     o.value = key.action.entity_id;
     o.textContent = key.action.entity_id;
     select.prepend(o);
   }
   select.value = key.action.entity_id;
-  const services = SERVICES[key.action.domain] || [["toggle", "토글"]];
+  const services = readOnly(key.action) ? [] : (SERVICES[key.action.domain] || [["toggle", "토글"]]);
   $("service").replaceChildren(
     ...services.map(([v, name]) => {
       const b = document.createElement("button");
@@ -612,10 +843,23 @@ $("label").oninput = () => {
   markDirty();
   renderGrid();
 };
-$("show-label").onchange = () => {
-  sel().show_label = $("show-label").checked;
-  markDirty();
-  renderGrid();
+$("image-file").onclick = () => $("image-input").click();
+$("image-input").onchange = (event) => {
+  takeImage(event.target.files[0]);
+  event.target.value = "";
+};
+$("exe-icon").onclick = async () => {
+  const id = selId;
+  try {
+    const path = progs[id]?.program || await invoke("pick_program");
+    if (!path || selId !== id) return;
+    const png = await invoke("exe_icon", { path });
+    if (selId !== id) return;
+    const bytes = Uint8Array.from(atob(png), (char) => char.charCodeAt(0));
+    await takeImage(new Blob([bytes], { type:"image/png" }));
+  } catch (error) {
+    say(String(error), true);
+  }
 };
 $("act").onchange = () => setAction($("act").value);
 $("prog").oninput = () => {
@@ -653,7 +897,7 @@ $("entity").onchange = () => {
   const e = entities.find((x) => x.entity_id === $("entity").value);
   if (!e) return;
   const before = entities.find((x) => x.entity_id === key.action.entity_id);
-  key.action = { type: "ha", domain: e.domain, service: SERVICES[e.domain]?.[0]?.[0] || "toggle", entity_id: e.entity_id };
+  key.action = ["sensor", "weather"].includes(e.domain) ? { type: e.domain, entity_id: e.entity_id } : { type: "ha", domain: e.domain, service: SERVICES[e.domain]?.[0]?.[0] || "toggle", entity_id: e.entity_id };
   if (!key.label || (before && key.label === before.name)) {
     key.label = e.name;
     $("label").value = e.name;
@@ -662,6 +906,23 @@ $("entity").onchange = () => {
   renderHaFields();
   renderGrid();
 };
+for (const dimension of ["width", "height"]) {
+  $("widget-" + dimension).onchange = (event) => {
+    const key = sel();
+    const size = Number(event.target.value);
+    const previous = key[dimension];
+    if (size === 1) delete key[dimension];
+    else key[dimension] = size;
+    if (!Number.isInteger(size) || size < 1 || size > 6 || !fits(page().keys, page().columns, page().rows)) {
+      if (previous === undefined) delete key[dimension];
+      else key[dimension] = previous;
+      event.target.value = previous || 1;
+      return say("카드가 겹치거나 배열 밖으로 나갑니다", true);
+    }
+    markDirty();
+    renderGrid();
+  };
+}
 $("del").onclick = () => {
   const p = page();
   p.keys = p.keys.filter((k) => k.id !== selId);
@@ -692,6 +953,7 @@ window.addEventListener("resize", fitGrid);
 
 // ---------- 저장 / save ----------
 $("save").onclick = async () => {
+  if (needsHubUpdate()) return;
   $("save").disabled = true;
   say("저장 중…");
   clearTimeout(bakeTimer);
@@ -739,7 +1001,10 @@ function haState(reply) {
 
 async function loadHa() {
   try {
-    if (haState(await invoke("ha_status"))) entities = await invoke("ha_entities");
+    if (haState(await invoke("ha_status"))) {
+      entities = await invoke("ha_entities");
+      if (layout) renderGrid();
+    }
   } catch (e) {
     $("ha-state").textContent = String(e).split(" / ")[0];
   }
@@ -767,7 +1032,9 @@ function setLink(s) {
   $("link").textContent = connected ? `● ${s.hub_name || "토스프론트"}` : "토스프론트 연결 안 됨";
   $("link").className = "state" + (connected ? " on" : "");
   $("offline").hidden = connected;
-  $("save").disabled = !connected || !dirty;
+  hubDeckSchema = s.hub_deck_schema ?? null;
+  $("save").disabled = !connected || !dirty || needsHubUpdate();
+  if (needsHubUpdate()) say("2호기 수신기를 업데이트해 주세요", true);
   if (connected && !was && !dirty) load();
 }
 

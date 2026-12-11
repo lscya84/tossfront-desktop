@@ -99,3 +99,61 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--primary) inset; }
 .toggle:focus { box-shadow: none; }
 
 .offline { position: fixed; inset: 64px 0 0; background: rgba(242, 244, 246, 0.92); display: flex; align-items: center; justify-content: center; color: var(--sub); font-size: 16px; font-weight: 600; }
+
+#widgets { flex-wrap: wrap; gap: 6px; }
+#widgets button { cursor: grab; min-height: 38px; }
+.grid { grid-auto-rows: var(--widget-row, 85px); }
+.expanded .slot { aspect-ratio: auto; flex: 1; }
+
+/* Scaled equivalents of the receiver's grid gap and caption band. */
+.grid { gap: 12px; }
+.cell { position: relative; gap: 0; }
+.cell .slot { flex: 1; min-height: 0; aspect-ratio: auto; border-radius: 11px; }
+.cell .cap { height: 15px; flex: 0 0 15px; }
+.slot.key img { object-fit: contain; }
+.slot.key .t { font-size: var(--widget-font); }
+.slot.sensor { flex-direction: column; font-size: var(--widget-font); }
+.expanded .slot.sensor .t { font-size: var(--widget-value-font); }
+.resize-handle { position: absolute; bottom: 0; right: 0; width: 26px; height: 26px; padding: 0; touch-action: none; cursor: nwse-resize; border-radius: 10px 0 10px 0; background: var(--primary); color: white; }
+.resize-handle::after { content: "↘"; }
+.resize-outline { position: absolute; inset: 0 auto auto 0; width: 100%; height: 100%; border: 2px dashed var(--primary); border-radius: 11px; z-index: 2; pointer-events: none; }
+.resize-outline.invalid { border-color: var(--danger); }
+
+#widgets button { display: grid; gap: 4px; text-align: center; align-content: start; }
+.widget-thumbnail { background: var(--primary-soft); color: var(--primary-deep); display: grid; place-content: center; min-width: 60px; min-height: 42px; border-radius: 8px; font-size: 11px; white-space: pre-line; }
+.slot.sensor .t { white-space: pre-line; }
+
+#pick > p { margin: 6px 0 12px; color: var(--dim); }
+#widgets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+#widgets button { min-width: 0; }
+.system-preview { width: 100%; padding: 4px; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); text-align: center; font-size: var(--widget-font); }
+.system-preview[data-columns="4"] { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.system-preview[data-columns="1"] { grid-template-columns: 1fr; }
+
+/* Desktop editor: separate the canvas from the browsing and editing surface. */
+.body { grid-template-columns: minmax(0, 1fr) minmax(296px, 328px); }
+.right { border: 1px solid var(--line); border-radius: 20px; background: var(--card); padding: 18px; }
+.right h2 { font-size: 19px; letter-spacing: -.025em; }
+#insp > .card { background: #f6f8fb; }
+#back-widgets { color: var(--primary-deep); background: var(--primary-soft); white-space: nowrap; }
+.stage { background: var(--bg); border: 1px solid var(--line); }
+.cell .slot:not(.key) { border: 1px dashed var(--off); color: var(--dim); background: var(--card); }
+#widgets { display: block; }
+.widget-group + .widget-group { margin-top: 18px; }
+.widget-group h3 { margin-bottom: 8px; font-size: 13px; color: var(--sub); }
+.widget-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+#widgets button { padding: 6px; border: 1px solid var(--line); font-size: 12px; min-height: 66px; }
+#widgets button:hover, #widgets button:focus-visible { border-color: var(--primary); outline-offset: 2px; }
+.widget-thumbnail { min-height: 36px; font-size: 13px; background: var(--primary-soft); }
+[data-widget="system"] { grid-column: 1 / -1; }
+[data-widget="system"] .widget-thumbnail { grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; padding: 8px; background: var(--primary-soft); color: var(--primary-deep); }
+[data-widget="system"] .widget-thumbnail span { display: grid; }
+[data-widget="system"] small { color: var(--sub); font-size: 10px; }
+
+.widget-symbol { display: inline-block; font-size: 21px; line-height: 1; }
+.widget-spark { display: block; width: 72px; height: 15px; }
+.widget-spark polyline { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+.slot.key.card-border { border: 1px solid #d0d5dc; }
+.inside-caption { max-width: 100%; padding: 0 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.inside-caption.overlay { position: absolute; bottom: 4px; left: 4px; right: 4px; text-align: center; }

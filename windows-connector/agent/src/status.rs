@@ -17,6 +17,8 @@ pub enum LinkState {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Status {
     pub state: LinkState,
+    pub hub_deck_schema: Option<u32>,
+    pub update_notice: Option<String>,
     pub hub_name: Option<String>,
     pub hub_addr: Option<String>,
     pub latency_ms: Option<u32>,
@@ -32,6 +34,8 @@ impl Default for Status {
     fn default() -> Self {
         Self {
             state: LinkState::Unpaired,
+            hub_deck_schema: None,
+            update_notice: None,
             hub_name: None,
             hub_addr: None,
             latency_ms: None,

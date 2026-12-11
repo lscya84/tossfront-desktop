@@ -103,3 +103,9 @@ input.inline { width: 130px; padding: 6px 8px; background: var(--bg); text-align
 .link-row + .update { margin-top: 0; }
 .update { background: var(--card); color: var(--primary-deep); text-align: left; padding: 10px 14px; border-radius: 14px; margin-top: auto; }
 .update + .actions { margin-top: 0; }
+
+/* Desktop workspace: keep the status and settings readable in a full-size window. */
+.view { max-width: 900px; margin-inline: auto; padding: 28px; gap: 14px; overflow-y: auto; }
+header h1 { font-size: 22px; }
+.card { padding: 14px 20px; }
+.row b { max-width: 70%; }

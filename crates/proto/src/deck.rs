@@ -9,6 +9,7 @@ pub const MAX_GRID: u8 = 6;
 pub const MAX_IMAGE: usize = 400 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DeckLayout {
     #[serde(default = "one")]
     pub version: u32,
@@ -22,7 +23,7 @@ fn one() -> u32 {
 impl Default for DeckLayout {
     fn default() -> Self {
         Self {
-            version: 1,
+            version: 2,
             pages: vec![
                 DeckPage { id: "deck".into(), name: "스트림덱".into(), program: None, columns: 4, rows: 3, keys: vec![] },
                 DeckPage { id: "home".into(), name: "스마트홈".into(), program: None, columns: 3, rows: 3, keys: vec![] },
@@ -32,6 +33,7 @@ impl Default for DeckLayout {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DeckPage {
     pub id: String,
     pub name: String,
@@ -44,9 +46,16 @@ pub struct DeckPage {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct DeckKey {
     pub id: String,
     pub slot: u16,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub appearance: Option<KeyAppearance>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height: Option<u8>,
     #[serde(default)]
     pub label: String,
     #[serde(default = "yes")]
@@ -64,6 +73,27 @@ pub struct DeckKey {
     #[serde(default)]
     pub action: KeyAction,
 }
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeyAppearance {
+    pub caption: Caption,
+    pub shape: Mask,
+    pub border: bool,
+    pub transparent: bool,
+    pub font: CaptionFont,
+    pub size: u8,
+    pub bold: bool,
+    pub color: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Caption { Inside, Below, Hidden }
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CaptionFont { Pretendard, Sans, Mono, NotoSansKr, NotoSerifKr, NotoMonoKr }
 
 fn yes() -> bool {
     true
@@ -89,12 +119,19 @@ pub enum KeyAction {
     Hotkey {
         shortcut: String,
     },
+    Sensor { entity_id: String },
+    Weather { entity_id: String },
+    Metric { metric: MetricKind },
     Ha {
         domain: String,
         service: String,
         entity_id: String,
     },
 }
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MetricKind { Cpu, Gpu, Ram, Fps, System, Clock, Date }
 
 /// A process image basename, not a path.
 pub fn valid_program(s: &str) -> bool {
@@ -139,6 +176,7 @@ pub fn shortcut_keys(s: &str) -> Option<Vec<u16>> {
 impl DeckLayout {
     /// 저장 전 검사 / Validate before saving.
     pub fn validate(&self) -> Result<(), String> {
+        if !(1..=2).contains(&self.version) { return Err("지원하지 않는 배치 형식".into()); }
         let mut ids = std::collections::HashSet::new();
         let mut pages = std::collections::HashSet::new();
         let mut programs = std::collections::HashSet::new();
@@ -160,8 +198,30 @@ impl DeckLayout {
                 if k.slot >= cells {
                     return Err(format!("{}: 칸 밖의 버튼 / key outside grid", k.label));
                 }
-                if !used.insert(k.slot) {
-                    return Err("같은 칸에 버튼 두 개 / two keys in one slot".into());
+                let width = u16::from(k.width.unwrap_or(1));
+                let height = u16::from(k.height.unwrap_or(1));
+                let cols = u16::from(p.columns);
+                if width == 0 || height == 0 || k.slot % cols + width > cols || k.slot / cols + height > u16::from(p.rows) {
+                    return Err("카드가 배열 밖으로 나갑니다".into());
+                }
+                if self.version < 2 && (k.width.is_some() || k.height.is_some() || k.appearance.is_some() || matches!(k.action, KeyAction::Sensor { .. } | KeyAction::Weather { .. } | KeyAction::Metric { .. })) {
+                    return Err("위젯은 배치 형식 2가 필요합니다".into());
+                }
+                if let Some(style) = &k.appearance {
+                    if !(12..=36).contains(&style.size) || !style.color.strip_prefix('#').is_some_and(|v| v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit())) {
+                        return Err("캡션 스타일이 올바르지 않습니다".into());
+                    }
+                }
+                if let KeyAction::Sensor { entity_id } | KeyAction::Weather { entity_id } = &k.action {
+                    let prefix = if matches!(k.action, KeyAction::Weather { .. }) { "weather." } else { "sensor." };
+                    if !entity_id.strip_prefix(prefix).is_some_and(|id| !id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')) {
+                        return Err("센서 엔티티가 올바르지 않습니다".into());
+                    }
+                }
+                for row in 0..height {
+                    for col in 0..width {
+                        if !used.insert(k.slot + row * cols + col) { return Err("카드가 겹칩니다".into()); }
+                    }
                 }
                 if k.id.is_empty() || k.id.len() > 40 || !ids.insert(k.id.clone()) {
                     return Err("버튼 id 오류 / bad key id".into());
@@ -206,7 +266,7 @@ impl DeckLayout {
             .iter()
             .flat_map(|p| p.keys.iter())
             .filter_map(|k| match &k.action {
-                KeyAction::Ha { entity_id, .. } => Some(entity_id.clone()),
+                KeyAction::Ha { entity_id, .. } | KeyAction::Sensor { entity_id } | KeyAction::Weather { entity_id } => Some(entity_id.clone()),
                 _ => None,
             })
             .collect();
@@ -224,6 +284,8 @@ pub fn is_sha(s: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum HubRequest {
+    UpdateApply { version: String },
+    UpdateStatus,
     GetDeck,
     /// 다시 편집할 때 원본 이미지 받기 / Fetch an image for re-editing.
     GetImage {
@@ -250,6 +312,7 @@ pub enum HubRequest {
 #[serde(tag = "reply", rename_all = "snake_case")]
 pub enum HubReply {
     Ok,
+    UpdateStatus { version: String, ready: bool, failed_version: Option<String> },
     Error {
         message: String,
     },
@@ -275,6 +338,8 @@ pub enum HubReply {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct HaEntity {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
     pub entity_id: String,
     pub name: String,
     pub domain: String,
@@ -319,6 +384,9 @@ mod tests {
         let key = |id: &str, slot| DeckKey {
             id: id.into(),
             slot,
+            width: None,
+            appearance: None,
+            height: None,
             label: id.into(),
             show_label: true,
             image: None,
@@ -345,4 +413,34 @@ mod tests {
         assert_eq!(k.mask, Mask::Circle);
         assert!(matches!(k.action, KeyAction::Ha { .. }));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn rejects_layout_with_unknown_fields() {
+    let mut value = serde_json::to_value(DeckLayout::default()).unwrap();
+    value["pages"][0]["future_field"] = serde_json::json!(true);
+    assert!(serde_json::from_value::<DeckLayout>(value).unwrap_err().to_string().contains("unknown field"));
+}
+
+#[cfg(test)]
+#[test]
+fn widget_footprint_and_sensor_require_schema_two() {
+    let mut layout = DeckLayout::default();
+    layout.pages[0].keys = serde_json::from_value(serde_json::json!([
+        {"id":"sensor","slot":0,"width":2,"height":2,"action":{"type":"sensor","entity_id":"sensor.room_temperature"}}
+    ])).unwrap();
+    assert!(layout.validate().is_ok());
+    assert_eq!(layout.ha_entities(), ["sensor.room_temperature"]);
+    layout.version = 1;
+    assert!(layout.validate().is_err());
+    layout.version = 2;
+    let mut other = layout.pages[0].keys[0].clone();
+    other.id = "second".into();
+    other.slot = 1;
+    layout.pages[0].keys.push(other);
+    assert!(layout.validate().is_err());
+    layout.pages[0].keys.pop();
+    layout.pages[0].keys[0].slot = 3;
+    assert!(layout.validate().is_err());
 }

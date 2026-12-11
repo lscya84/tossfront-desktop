@@ -142,6 +142,9 @@ async fn pair_connect_command_and_reject_strangers() {
     layout.pages[0].keys.push(DeckKey {
         id: "ok".into(),
         slot: 0,
+        width: None,
+        appearance: None,
+        height: None,
         label: "실행".into(),
         show_label: true,
         image: Some(sha.clone()),

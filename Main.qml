@@ -68,6 +68,17 @@ Window {
     property string volumeNotice: ""
     Timer { id: volumeNoticeTimer; interval: 3000; onTriggered: root.volumeNotice = "" }
     property bool hubReady: false
+    property bool updateApplying: false
+    Text {
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: parent.top
+        z: 1000
+        color: "white"
+        style: Text.Outline
+        styleColor: "black"
+        text: root.updateApplying ? "업데이트 적용 중" : (root.hub.update_notice || "")
+        visible: text.length > 0
+    }
     property double pairUntil: 0
     property bool pairing: Date.now() < pairUntil && clock.getTime() < pairUntil
     function hubCall(path, body) {
@@ -93,6 +104,7 @@ Window {
             } else if (path === "/state") {
                 if (stateSeq < stateAppliedSeq) return
                 stateAppliedSeq = stateSeq
+                updateApplying = req.status === 409
                 const ok = req.status === 200
                 applyHubState(ok ? JSON.parse(req.responseText) : ({connected: [], items: []}), ok)
             } else if (path === "/volume" && req.status !== 200) {
@@ -108,6 +120,7 @@ Window {
             }
         }
         req.open(path === "/state" ? "GET" : "POST", "http://127.0.0.1:47821" + path)
+        if (path === "/state") req.setRequestHeader("X-Toss-Screen", "qml")
         req.setRequestHeader("X-Toss-Launcher", "hub-ui")
         req.send(body ? JSON.stringify(body) : "")
     }
@@ -148,6 +161,7 @@ Window {
     function notify(text) { volumeNotice = text; volumeNoticeTimer.restart() }
     function haOn(state) { return ["on", "open", "playing", "unlocked", "heat", "cool", "heat_cool", "auto", "cleaning"].indexOf(state) >= 0 }
     function pressHubKey(pageId, key) {
+        if (key.action && ["sensor", "weather", "metric"].includes(key.action.type)) return
         const ha = key.action && key.action.type === "ha"
         const hotkey = key.action && key.action.type === "hotkey"
         if (key.action && (key.action.type === "pc" || key.action.type === "hotkey") && !pcConnected) { notify("PC 연결을 확인해 주세요"); return }
@@ -247,7 +261,6 @@ Window {
         if (target === "설정" && hubReady) hubCall("/update-check")
     }
     property int previewSize: 26
-    FontLoader { id: face; source: "pretendard_regular.ttf" }
     Shortcut { sequence: "Escape"; enabled: !root.saver; onActivated: { if (root.editSlot >= 0) root.editSlot = -1; else if (root.page) root.navigate("") } }
     component StatusIcon: Canvas {
         id: glyph
@@ -305,7 +318,7 @@ Window {
         }
     }
     component Label: Text {
-        font.family: face.name
+        font.family: "Pretendard"
         color: "#191f28"
     }
     // 수신기 배치의 버튼 하나. 이미지는 PC에서 모양(마스킹)까지 적용돼 온다.
@@ -317,26 +330,65 @@ Window {
         property real side: 100
         property real capH: 30
         property bool held: false
+        property int spanX: key && key.width ? key.width : 1
+        property int spanY: key && key.height ? key.height : 1
+        property real gap: 0
+        readonly property var appearance: key && key.appearance ? key.appearance : null
+        readonly property string captionFont: !appearance || appearance.font === "pretendard" ? "Pretendard" : ({mono:"monospace", noto_sans_kr:"Noto Sans CJK KR", noto_serif_kr:"Noto Serif CJK KR", noto_mono_kr:"Noto Sans Mono CJK KR"})[appearance.font] || "sans-serif"
+        readonly property bool expanded: spanX > 1 || spanY > 1
+        readonly property bool isSensor: !!(key && key.action && ["sensor", "weather", "metric"].includes(key.action.type))
+        readonly property bool isSystem: !!(key && key.action && key.action.type === "metric" && key.action.metric === "system")
+        readonly property var metricPoints: key && key.action.type === "metric" ? (root.hub.metrics || []) : []
+        readonly property string widgetSymbol: {
+            if (!isSensor) return ""
+            if (key.action.type === "sensor") return "◉"
+            if (key.action.metric === "clock") return "◷"
+            if (key.action.metric === "date") return "▦"
+            if (key.action.type !== "weather") return ""
+            const icons = {sunny:"☀", cloudy:"☁", partlycloudy:"⛅", rainy:"☂", pouring:"☂", snowy:"❄", "snowy-rainy":"❄", lightning:"ϟ", "lightning-rainy":"ϟ", "clear-night":"☾", fog:"≋", windy:"≋", "windy-variant":"≋"}
+            return root.hub.ha && root.hub.ha.ok && haState ? (icons[haState.state] || "◇") : "◇"
+        }
+        readonly property bool hasTrend: isSensor && expanded && key.action.type === "metric" && ["cpu","gpu","ram","fps"].includes(key.action.metric)
+        readonly property string sensorValue: {
+            if (key && key.action.type === "metric") {
+                const metric = key.action.metric
+                if (metric === "clock") return Qt.formatTime(root.clock, "HH:mm")
+                if (metric === "date") return Qt.formatDate(root.clock, expanded ? "yyyy.MM.dd ddd" : "MM.dd")
+                const latest = root.pcConnected && metricPoints.length ? metricPoints[metricPoints.length - 1] : {}
+                let value = latest[metric]
+                return root.pcConnected && typeof value === "number" ? Math.round(value) + (key.action.metric === "fps" ? " FPS" : "%") : "—"
+            }
+            if (!(root.hub.ha && root.hub.ha.ok && haState) || ["unknown", "unavailable", ""].includes(haState.state)) return "—"
+            if (key.action.type === "weather") {
+                const names = {sunny:"맑음", cloudy:"흐림", rainy:"비", snowy:"눈", partlycloudy:"구름 조금", "clear-night":"맑은 밤", fog:"안개", pouring:"폭우", lightning:"번개"}
+                const condition = names[haState.state] || haState.state
+                const temperature = haState.temperature == null || !haState.unit ? "" : haState.temperature + " " + haState.unit
+                return expanded && temperature ? condition + " · " + temperature : condition
+            }
+            return haState.state + (haState.unit ? " " + haState.unit : "")
+        }
         readonly property bool isHa: !!(key && key.action && key.action.type === "ha")
-        readonly property var haState: isHa && root.hub.ha && root.hub.ha.states ? root.hub.ha.states[key.action.entity_id] : null
+        readonly property var haState: (isHa || isSensor) && root.hub.ha && root.hub.ha.states ? root.hub.ha.states[key.action.entity_id] : null
         readonly property bool lit: !!haState && root.haOn(haState.state)
         readonly property bool darkInk: lit || ["#191F28", "#3182F6", "#F04452", "#8B5CF6", "#15C47E"].indexOf(key && key.bg ? key.bg : "") >= 0
-        width: side; height: side + capH
+        width: spanX * side + (spanX - 1) * gap; height: spanY * (side + capH) + (spanY - 1) * gap
         Rectangle {
             id: tileFace
-            width: hk.side; height: hk.side
-            radius: hk.key && hk.key.image ? 0 : 21
-            color: !hk.key ? "#e8edf3" : hk.key.image ? "transparent" : hk.lit ? "#3182f6" : (hk.key.bg || "white")
+            width: hk.width; height: hk.height - hk.capH
+            radius: hk.appearance ? (hk.appearance.shape === "circle" ? Math.min(width, height) / 2 : hk.appearance.shape === "none" ? 0 : 21) : hk.key && hk.key.image ? 0 : 21
+            border.width: hk.appearance && hk.appearance.border ? 1 : 0
+            border.color: "#d0d5dc"
+            color: hk.appearance ? (hk.appearance.transparent ? "transparent" : hk.key.bg || "white") : !hk.key ? "#e8edf3" : hk.key.image ? "transparent" : hk.lit ? "#3182f6" : (hk.key.bg || "white")
             scale: hk.key && root.pressedKey === hk.key.id ? 0.92 : 1
             Behavior on scale { NumberAnimation { duration: 90 } }
             opacity: hk.isHa && (!(root.hub.ha && root.hub.ha.ok) || (hk.key.image && !hk.lit)) ? 0.45 : 1
-            Accessible.role: Accessible.Button
+            Accessible.role: hk.isSensor ? Accessible.StaticText : Accessible.Button
             Accessible.ignored: !hk.key
             Accessible.name: hk.key ? hk.key.label : ""
             Accessible.onPressAction: if (hk.key) root.pressHubKey(hk.pageId, hk.key)
             Image {
                 anchors.fill: parent
-                visible: !!(hk.key && hk.key.image)
+                visible: !hk.isSensor && !!(hk.key && hk.key.image)
                 source: hk.key && hk.key.image ? "http://127.0.0.1:47821/img/" + hk.key.image : ""
                 asynchronous: true; smooth: true; mipmap: true
                 fillMode: Image.PreserveAspectFit
@@ -344,16 +396,85 @@ Window {
             Label {
                 anchors.centerIn: parent
                 width: parent.width - 14
-                visible: !!(hk.key && !hk.key.image)
-                text: hk.key ? hk.key.label : ""
-                horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; maximumLineCount: 2; elide: Text.ElideRight
-                font.pixelSize: Math.max(17, hk.side * 0.15); font.bold: true
+                visible: !hk.isSystem && !!(hk.key && (hk.isSensor || (!hk.key.image && !hk.appearance)))
+                text: hk.isSensor ? ((hk.widgetSymbol ? hk.widgetSymbol + " " : "") + (hk.expanded && !hk.appearance ? hk.key.label + "\n" + hk.sensorValue + (hk.spanY > 1 && hk.sensorValue === "—" ? "\n값 없음" : "") : hk.sensorValue)) : hk.key ? hk.key.label : ""
+                horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; maximumLineCount: hk.isSensor && (hk.spanY > 1 || (hk.expanded && hk.key.action.metric === "system")) ? 3 : 2; elide: Text.ElideRight
+                font.pixelSize: Math.max(17, hk.side * (hk.isSensor && hk.expanded ? 0.20 : 0.15)); font.bold: true
                 color: hk.darkInk ? "white" : "#191f28"
+            }
+            Canvas {
+                id: widgetTrend
+                visible: hk.hasTrend
+                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 8 }
+                height: Math.min(24, parent.height / 4)
+                Connections { target: hk; function onMetricPointsChanged() { widgetTrend.requestPaint() } }
+                onVisibleChanged: if (visible) requestPaint()
+                onPaint: {
+                    const ctx = getContext("2d")
+                    ctx.clearRect(0, 0, width, height)
+                    if (!hk.hasTrend || !root.pcConnected) return
+                    const kind = hk.key.action.metric
+                    const points = hk.metricPoints.slice(-30)
+                    const maxValue = kind === "fps" ? Math.max(1, ...points.map(p => p.fps || 0)) : 100
+                    ctx.strokeStyle = hk.darkInk ? "#d2e4ff" : "#3182f6"
+                    ctx.lineWidth = 2
+                    ctx.beginPath()
+                    let previous = false
+                    points.forEach((point, index) => {
+                        const value = point[kind]
+                        if (typeof value !== "number") { previous = false; return }
+                        const x = width * index / Math.max(1, points.length - 1)
+                        const y = height - 2 - (height - 4) * Math.min(1, Math.max(0, value / maxValue))
+                        if (previous) ctx.lineTo(x, y)
+                        else ctx.moveTo(x, y)
+                        previous = true
+                    })
+                    ctx.stroke()
+                }
+            }
+            Grid {
+                id: systemGrid
+                visible: hk.isSystem
+                anchors.centerIn: parent
+                width: parent.width - 12
+                columns: hk.spanX >= 4 ? 4 : hk.spanX === 1 && hk.spanY >= 4 ? 1 : 2
+                spacing: 4
+                Repeater {
+                    model: hk.isSystem ? ["cpu", "gpu", "ram", "fps"] : []
+                    delegate: Label {
+                        required property string modelData
+                        width: (systemGrid.width - (systemGrid.columns - 1) * systemGrid.spacing) / systemGrid.columns
+                        horizontalAlignment: Text.AlignHCenter
+                        text: {
+                            const latest = root.pcConnected && hk.metricPoints.length ? hk.metricPoints[hk.metricPoints.length - 1][modelData] : null
+                            const value = typeof latest === "number" ? Math.round(latest) + (modelData === "fps" ? "" : "%") : "—"
+                            return modelData.toUpperCase() + (hk.spanX >= 4 ? "\n" : " ") + value
+                        }
+                        color: hk.darkInk ? "white" : "#191f28"
+                        font.pixelSize: Math.max(10, hk.side * (hk.expanded ? 0.16 : 0.11))
+                        font.bold: true
+                        elide: Text.ElideRight
+                    }
+                }
+            }
+            Label {
+                anchors.horizontalCenter: parent.horizontalCenter
+                anchors.bottom: parent.bottom
+                anchors.bottomMargin: 6
+                width: parent.width - 12
+                visible: !!hk.appearance && hk.appearance.caption === "inside"
+                text: hk.key ? hk.key.label : ""
+                horizontalAlignment: Text.AlignHCenter
+                elide: Text.ElideRight
+                font.family: hk.captionFont
+                font.pixelSize: hk.appearance ? hk.appearance.size : 17
+                font.bold: hk.appearance ? hk.appearance.bold : true
+                color: hk.appearance ? hk.appearance.color : "#191f28"
             }
             // 스마트홈 페이지에서는 위의 스와이프 영역이 탭을 넘겨준다 / On the smart home page the swipe area forwards taps
             MouseArea {
                 anchors.fill: parent
-                enabled: !!hk.key
+                enabled: !!hk.key && !hk.isSensor
                 onPressAndHold: { hk.held = true; root.notify("버튼은 PC 커넥터의 '덱 편집'에서 바꿀 수 있어요") }
                 onClicked: {
                     if (hk.held) { hk.held = false; return }
@@ -362,12 +483,15 @@ Window {
             }
         }
         Label {
-            y: hk.side + 4
-            width: hk.side
-            visible: !!(hk.key && hk.key.image && hk.key.show_label)
+            y: hk.height - hk.capH + 4
+            width: hk.width
+            visible: hk.appearance ? hk.appearance.caption === "below" : !hk.isSensor && !!(hk.key && hk.key.image && hk.key.show_label)
             text: hk.key ? hk.key.label : ""
             horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
-            font.pixelSize: 17; color: "#4e5968"
+            font.family: hk.captionFont
+            font.pixelSize: hk.appearance ? hk.appearance.size : 17
+            font.bold: hk.appearance ? hk.appearance.bold : false
+            color: hk.appearance ? hk.appearance.color : "#4e5968"
         }
     }
     component HubGrid: Item {
@@ -385,16 +509,27 @@ Window {
             for (let i = 0; i < page.keys.length; i++) if (page.keys[i].slot === slot) return page.keys[i]
             return null
         }
-        Grid {
+        function covered(slot) {
+            if (!page) return false
+            let col = slot % cols
+            let row = Math.floor(slot / cols)
+            return page.keys.some(k => k.slot !== slot && col >= k.slot % cols && col < k.slot % cols + (k.width || 1)
+                && row >= Math.floor(k.slot / cols) && row < Math.floor(k.slot / cols) + (k.height || 1))
+        }
+        Item {
             anchors.horizontalCenter: parent.horizontalCenter
-            columns: hg.cols; columnSpacing: hg.gap; rowSpacing: hg.gap
+            width: hg.cols * hg.side + (hg.cols - 1) * hg.gap
+            height: hg.height
             Repeater {
                 model: hg.cols * hg.rows
                 delegate: HubKey {
                     required property int index
+                    x: index % hg.cols * (hg.side + hg.gap)
+                    y: Math.floor(index / hg.cols) * (hg.side + hg.capH + hg.gap)
+                    visible: !hg.covered(index)
                     key: hg.keyAt(index)
                     pageId: hg.page ? hg.page.id : ""
-                    side: hg.side; capH: hg.capH
+                    side: hg.side; capH: hg.capH; gap: hg.gap
                 }
             }
         }
@@ -506,60 +641,6 @@ Window {
                             anchors { top: parent.top; right: parent.right; topMargin: 7; rightMargin: 5 }
                             width: 12; height: 12; radius: 6; color: "#f04452"
                             visible: root.updateBadge
-                        }
-                    }
-                }
-            }
-            Rectangle {
-                visible: root.page === "" && root.homePage === 0
-                width: parent.width; height: 128; radius: 26; color: "white"
-                Column {
-                    anchors { fill: parent; margins: 24 }
-                    spacing: 14
-                    Row {
-                        width: parent.width; spacing: 12
-                        Repeater {
-                            model: [{key:"cpu",title:"CPU",ink:"#3182f6"},{key:"gpu",title:"GPU",ink:"#26a97d"},{key:"ram",title:"RAM",ink:"#8863e9"},{key:"fps",title:"FPS",ink:"#e89232"}]
-                            delegate: Item {
-                                id: metric
-                                required property var modelData
-                                readonly property var points: root.hub.metrics || []
-                                readonly property var latest: points.length ? (points[points.length - 1][modelData.key] ?? null) : null
-                                width: (parent.width - 36) / 4; height: 82
-                                Label { text: metric.modelData.title; color: "#4e5968"; font.bold: true; font.pixelSize: 19 }
-                                Label { anchors.right: parent.right; text: metric.latest === null ? "—" : Math.round(metric.latest) + (metric.modelData.key === "fps" ? "" : "%"); color: metric.modelData.ink; font.bold: true; font.pixelSize: 19 }
-                                Rectangle {
-                                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-                                    height: 50; radius: 10; color: "#f6f8fb"
-                                    Canvas {
-                                        id: graph
-                                        anchors { fill: parent; margins: 6 }
-                                        Connections { target: metric; function onPointsChanged() { graph.requestPaint() } }
-                                        onPaint: {
-                                            const c = getContext("2d")
-                                            c.clearRect(0, 0, width, height)
-                                            c.strokeStyle = metric.modelData.ink
-                                            c.lineWidth = 2; c.lineCap = "round"; c.lineJoin = "round"
-                                            let scale = 100
-                                            if (metric.modelData.key === "fps") {
-                                                scale = Math.max(1, ...metric.points.map(p => p.fps || 0))
-                                            }
-                                            let connected = false
-                                            c.beginPath()
-                                            for (let i = 0; i < metric.points.length; i++) {
-                                                const n = metric.points[i][metric.modelData.key]
-                                                if (n === null || n === undefined) { connected = false; continue }
-                                                const x = width * (30 - metric.points.length + i) / 29
-                                                const y = height * (1 - n / scale)
-                                                if (connected) c.lineTo(x, y)
-                                                else c.moveTo(x, y)
-                                                connected = true
-                                            }
-                                            c.stroke()
-                                        }
-                                    }
-                                }
-                            }
                         }
                     }
                 }

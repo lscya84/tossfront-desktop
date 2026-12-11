@@ -7,20 +7,20 @@ mod update;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 use tauri::image::Image;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
-use tauri::{AppHandle, Emitter, Manager, PhysicalPosition, State, WebviewUrl, WebviewWindowBuilder, WindowEvent, Wry};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, Wry};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt as _};
 use tauri_plugin_notification::NotificationExt;
 use tokio::sync::oneshot;
 use toss_agent::{Agent, CommandEntry, LinkState, PairEvent, Paths, Status, Tone};
 
-const WIN_W: f64 = 280.0;
-const WIN_H: f64 = 440.0;
+pub(crate) const WIN_W: f64 = 1180.0;
+pub(crate) const WIN_H: f64 = 780.0;
 
 struct AppState {
     agent: Agent,
@@ -31,8 +31,6 @@ struct AppState {
     update_item: MenuItem<Wry>,
     /// 찾은 새 버전 / Newer release found, if any.
     update: Mutex<Option<update::Release>>,
-    /// 트레이를 눌러 창이 닫힌 직후 다시 열리지 않게 / Avoid reopening right after a tray click closed it.
-    last_closed: Mutex<Option<Instant>>,
 }
 
 #[derive(Serialize)]
@@ -192,6 +190,30 @@ async fn install_update(app: &AppHandle) -> anyhow::Result<()> {
             None => anyhow::bail!("이미 최신 버전이에요"),
         },
     };
+    use toss_proto::deck::{HubReply, HubRequest};
+    let state = app.state::<AppState>();
+    let agent = &state.agent;
+    let version = rel.version.clone();
+    tokio::time::timeout(Duration::from_secs(180), async {
+        let initial = agent.request(HubRequest::UpdateStatus).await?;
+        if !matches!(initial, HubReply::UpdateStatus { .. }) {
+            anyhow::bail!("2호기 수신기를 먼저 업데이트해 주세요");
+        }
+        let apply = agent.request(HubRequest::UpdateApply { version: version.clone() }).await;
+        if let Err(error) = apply {
+            if !error.to_string().contains("link dropped") && !error.to_string().contains("timed out") {
+                return Err(error);
+            }
+        }
+        loop {
+            match agent.request(HubRequest::UpdateStatus).await {
+                Ok(HubReply::UpdateStatus { failed_version: Some(failed), .. }) if failed == version => anyhow::bail!("2호기 업데이트 실패: PC 업데이트를 중단했습니다"),
+                Ok(HubReply::UpdateStatus { version: current, ready: true, .. }) if current == version => break,
+                _ => tokio::time::sleep(Duration::from_secs(1)).await,
+            }
+        }
+        Ok::<(), anyhow::Error>(())
+    }).await.map_err(|_| anyhow::anyhow!("3분 안에 2호기 화면을 확인하지 못했습니다. PC는 그대로 유지합니다."))??;
     let _ = app.emit("update_progress", "downloading");
     let msi = tauri::async_runtime::spawn_blocking(move || update::download(&rel)).await??;
     update::launch_installer(&msi)?;
@@ -227,25 +249,12 @@ fn apply_pause(state: &AppState, paused: bool) {
 
 fn close_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
-        *app.state::<AppState>().last_closed.lock().unwrap() = Some(Instant::now());
         // 숨기지 않고 없애서 메모리를 돌려준다 / Destroy rather than hide to free WebView memory.
         let _ = w.destroy();
     }
 }
 
-fn toggle_main(app: &AppHandle, anchor: Option<PhysicalPosition<f64>>) {
-    if app.get_webview_window("main").is_some() {
-        close_main(app);
-        return;
-    }
-    let recently = app.state::<AppState>().last_closed.lock().unwrap().map(|t| t.elapsed() < Duration::from_millis(300)).unwrap_or(false);
-    if recently && anchor.is_some() {
-        return;
-    }
-    open_main(app, anchor);
-}
-
-fn open_main(app: &AppHandle, anchor: Option<PhysicalPosition<f64>>) {
+fn open_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.set_focus();
         return;
@@ -253,12 +262,8 @@ fn open_main(app: &AppHandle, anchor: Option<PhysicalPosition<f64>>) {
     let built = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
         .title("토스 커넥터")
         .inner_size(WIN_W, WIN_H)
-        .resizable(false)
-        .maximizable(false)
-        .minimizable(false)
-        .decorations(false)
-        .skip_taskbar(true)
-        .always_on_top(true)
+        .min_inner_size(640.0, 480.0)
+        .center()
         .visible(false)
         .build();
     let w = match built {
@@ -269,35 +274,6 @@ fn open_main(app: &AppHandle, anchor: Option<PhysicalPosition<f64>>) {
         }
     };
 
-    let scale = w.scale_factor().unwrap_or(1.0);
-    let (ww, wh, gap) = (WIN_W * scale, WIN_H * scale, 12.0 * scale);
-    if let Ok(Some(m)) = w.current_monitor() {
-        let (mx, my) = (m.position().x as f64, m.position().y as f64);
-        let (mw, mh) = (m.size().width as f64, m.size().height as f64);
-        let (mut x, mut y) = match anchor {
-            Some(p) => (p.x - ww / 2.0, p.y - wh - gap),
-            None => (mx + mw - ww - gap, my + mh - wh - gap * 5.0),
-        };
-        if let Some(p) = anchor {
-            if y < my {
-                y = p.y + gap;
-            }
-        }
-        x = x.clamp(mx + gap, mx + mw - ww - gap);
-        y = y.clamp(my + gap, my + mh - wh - gap);
-        let _ = w.set_position(PhysicalPosition::new(x, y));
-    }
-    // 트레이 클릭 직후 포커스가 작업표시줄로 돌아가며 생기는 blur는 무시
-    // Ignore the blur Windows sends right after a tray click hands focus back to the taskbar.
-    let opened = Instant::now();
-    let handle = app.clone();
-    w.on_window_event(move |e| {
-        if let WindowEvent::Focused(false) = e {
-            if opened.elapsed() > Duration::from_millis(600) {
-                close_main(&handle);
-            }
-        }
-    });
     let _ = w.show();
     let _ = w.unminimize();
     let _ = w.set_focus();
@@ -396,7 +372,7 @@ fn main() {
     let log_dir = paths.log_dir.clone();
 
     let app = tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| open_main(app, None)))
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| open_main(app)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
@@ -419,7 +395,8 @@ fn main() {
             editor::ha_status,
             editor::ha_config,
             editor::ha_entities,
-            editor::pick_program
+            editor::pick_program,
+            editor::exe_icon
         ])
         .setup(move |app| {
             let agent = tauri::async_runtime::block_on(async { Agent::start(paths) })?;
@@ -441,7 +418,6 @@ fn main() {
                 pair_confirm: Mutex::new(None),
                 status_item,
                 pause_item,
-                last_closed: Mutex::new(None),
                 update_item,
                 update: Mutex::new(None),
             });
@@ -453,7 +429,7 @@ fn main() {
                 .menu(&menu)
                 .show_menu_on_left_click(false)
                 .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "open" => open_main(app, None),
+                    "open" => open_main(app),
                     "edit" => editor::open(app),
                     "pause" => {
                         let state = app.state::<AppState>();
@@ -488,8 +464,8 @@ fn main() {
                     _ => {}
                 })
                 .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, position, .. } = event {
-                        toggle_main(tray.app_handle(), Some(position));
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
+                        open_main(tray.app_handle());
                     }
                 })
                 .build(app)?;
@@ -499,7 +475,7 @@ fn main() {
             // 직접 실행하면 창을 바로 보여준다(로그인 자동 시작 때는 트레이만)
             // Show the window on manual launch; stay in the tray on login autostart.
             if !std::env::args().any(|a| a == "--autostart") {
-                open_main(app.handle(), None);
+                open_main(app.handle());
             }
             tracing::info!("토스 커넥터 시작 / started {}", toss_agent::VERSION);
             Ok(())

@@ -86,7 +86,7 @@ pub fn check(repo: &str, config_dir: &Path) -> Result<Option<Release>> {
         return Ok(None);
     }
     let version = rel.tag_name.trim_start_matches('v').to_string();
-    if !is_newer(&version, CURRENT) {
+    if !is_newer(&version, CURRENT) || std::fs::read_to_string(config_dir.join("update.failed")).ok().as_deref() == Some(&version) {
         return Ok(None);
     }
     let name = asset_name();
@@ -132,8 +132,80 @@ pub fn install(rel: &Release, config_dir: &Path) -> Result<PathBuf> {
         f.write_all(&bytes)?;
         f.sync_all()?;
     }
-    std::fs::rename(&tmp, &exe).with_context(|| format!("{} 교체 실패 / cannot replace", exe.display()))?;
+    let supervised = std::env::var_os("TOSSFRONT_DESKTOP_SUPERVISOR").is_some();
+    if supervised {
+        backup(&exe, config_dir, &rel.version)?;
+    }
+    if let Err(error) = std::fs::rename(&tmp, &exe) {
+        if supervised {
+            let _ = std::fs::remove_file(config_dir.join("update.pending"));
+        }
+        return Err(error).with_context(|| format!("{} 교체 실패 / cannot replace", exe.display()));
+    }
     Ok(exe)
+}
+
+fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
+    use std::io::Write;
+    let mut file = tempfile::NamedTempFile::new_in(path.parent().context("no parent directory")?)?;
+    file.write_all(bytes)?;
+    file.as_file().sync_all()?;
+    file.persist(path)?;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn backup(exe: &Path, dir: &Path, version: &str) -> Result<()> {
+    let prior = exe.with_extension("prev");
+    let staging = exe.with_extension("prev.new");
+    std::fs::copy(exe, &staging)?;
+    std::fs::rename(staging, prior)?;
+    let layout = dir.join("deck/layout.json");
+    if layout.exists() {
+        atomic_write(&layout.with_extension(format!("json.{CURRENT}")), &std::fs::read(&layout)?)?;
+    }
+    atomic_write(&dir.join("update.previous"), CURRENT.as_bytes())?;
+    atomic_write(&dir.join("update.pending"), version.as_bytes())?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn backup(_: &Path, _: &Path, _: &str) -> Result<()> {
+    bail!("receiver rollback requires Unix")
+}
+
+#[cfg(unix)]
+pub fn rollback(dir: &Path, exe: &Path) -> Result<()> {
+    let previous = std::fs::read_to_string(dir.join("update.previous"))?;
+    if previous.is_empty() || !previous.bytes().all(|b| b.is_ascii_digit() || b == b'.') {
+        bail!("invalid previous version");
+    }
+    let root = dirs::home_dir().context("missing home")?.join(".local/share/tossfront-hub/ui");
+    if !root.join(&previous).join("Main.qml").is_file() || !root.join(&previous).join("hub_ui.py").is_file() {
+        bail!("previous screen files are missing");
+    }
+    let layout = dir.join("deck/layout.json");
+    let snapshot = layout.with_extension(format!("json.{previous}"));
+    let staging = tempfile::tempdir_in(&root)?;
+    std::os::unix::fs::symlink(&previous, staging.path().join("current"))?;
+    let binary = exe.with_extension("restore");
+    std::fs::copy(exe.with_extension("prev"), &binary)?;
+    if let Ok(failed) = std::fs::read_to_string(dir.join("update.pending")) {
+        atomic_write(&dir.join("update.failed"), failed.as_bytes())?;
+    }
+    if snapshot.exists() {
+        atomic_write(&layout, &std::fs::read(snapshot)?)?;
+    }
+    std::fs::rename(staging.path().join("current"), root.join("current"))?;
+    std::fs::rename(binary, exe)?;
+    if dir.join("update.pending").exists() { std::fs::remove_file(dir.join("update.pending"))?; }
+    Ok(())
+}
+
+pub fn status(dir: &Path) -> toss_proto::deck::HubReply {
+    let ready = std::fs::read_to_string(dir.join("update.ready")).ok().as_deref() == Some(CURRENT);
+    let failed_version = std::fs::read_to_string(dir.join("update.failed")).ok();
+    toss_proto::deck::HubReply::UpdateStatus { version: CURRENT.into(), ready, failed_version }
 }
 
 /// 같은 인자로 새 실행 파일을 다시 실행(유닉스: 현재 프로세스를 대체)
@@ -163,14 +235,42 @@ pub async fn check_hub(hub: &crate::Hub) -> Result<Option<Release>> {
 /// 새 버전이 있으면 설치하고 같은 프로세스 자리에서 다시 시작. 이미 최신이면 Ok(false).
 /// Install the newer release and re-exec in place; Ok(false) when already current.
 pub async fn apply_hub(hub: &crate::Hub) -> Result<bool> {
-    let Some(rel) = check_hub(hub).await? else { return Ok(false) };
+    apply_expected(hub, None).await
+}
+
+pub async fn apply_expected(hub: &crate::Hub, expected: Option<&str>) -> Result<bool> {
+    static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = LOCK.try_lock().context("update already running")?;
+    if hub.config_dir().join("update.pending").exists() { bail!("update awaiting screen verification"); }
+
+    if expected.is_some() && std::env::var_os("TOSSFRONT_DESKTOP_SUPERVISOR").is_none() {
+        bail!("2호기 화면 감독 프로세스가 없습니다");
+    }
+    if expected == Some(CURRENT) {
+        return Ok(false);
+    }
+    let Some(rel) = check_hub(hub).await? else {
+        if expected.is_some() { bail!("요청한 수신기 릴리스가 없습니다"); }
+        return Ok(false)
+    };
+    if expected.is_some_and(|version| rel.version != version) {
+        bail!("커넥터와 수신기의 업데이트 버전이 다릅니다");
+    }
+    hub.announce_update(&rel.version);
     hub.emit(crate::Event::Updating { version: rel.version.clone() });
     let dir = hub.config_dir().to_path_buf();
     let r2 = rel.clone();
     let exe = tokio::task::spawn_blocking(move || install(&r2, &dir)).await??;
     tracing::info!("{} 설치 완료, 재시작 / installed, restarting", rel.version);
     tokio::time::sleep(Duration::from_millis(300)).await;
-    restart(&exe)?;
+    if let Some(pid) = std::env::var_os("TOSSFRONT_DESKTOP_SUPERVISOR") {
+        let pid: u32 = pid.to_str().context("invalid desktop supervisor PID")?.parse()?;
+        if pid <= 1 || !std::process::Command::new("/bin/kill").args(["-HUP", &pid.to_string()]).status()?.success() {
+            bail!("desktop group restart failed");
+        }
+    } else {
+        restart(&exe)?;
+    }
     Ok(true)
 }
 
@@ -195,7 +295,7 @@ pub async fn watch(hub: crate::Hub) {
         match check_hub(&hub).await {
             Ok(Some(rel)) => {
                 hub.emit(crate::Event::UpdateAvailable { current: CURRENT.into(), latest: rel.version.clone() });
-                if hub.config().auto_update {
+                if hub.config().auto_update && hub.connected().is_empty() {
                     apply_and_report(&hub).await;
                 }
             }

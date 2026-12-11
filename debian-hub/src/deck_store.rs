@@ -97,9 +97,29 @@ impl DeckStore {
         if let Some(missing) = needed.iter().find(|s| !self.has_image(s)) {
             bail!("이미지 없음 / missing image {}", &missing[..12]);
         }
+        let previous = std::fs::read(self.layout_path());
+        match previous {
+            Ok(bytes) => {
+                let old: DeckLayout = serde_json::from_slice(&bytes).context("기존 배치를 읽을 수 없습니다")?;
+                if old.version != layout.version {
+                    let backup = self.layout_path().with_extension(format!("json.{}", old.version));
+                    if !backup.exists() {
+                        let mut file = tempfile::NamedTempFile::new_in(&self.dir)?;
+                        std::io::Write::write_all(&mut file, &bytes)?;
+                        file.as_file().sync_all()?;
+                        file.persist_noclobber(backup)?;
+                    }
+                }
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
         let tmp = self.layout_path().with_extension("tmp");
         std::fs::write(&tmp, serde_json::to_vec_pretty(layout)?)?;
         std::fs::rename(&tmp, self.layout_path())?;
+        if self.dir.read_dir()?.filter_map(Result::ok).any(|item| item.file_name().to_string_lossy().starts_with("layout.json.")) {
+            return Ok(()); // Previous layouts may still reference their images.
+        }
         for sha in self.images() {
             if needed.binary_search(&sha).is_err() {
                 let _ = std::fs::remove_file(self.image_path(&sha));
@@ -132,6 +152,9 @@ mod tests {
         layout.pages[0].keys.push(DeckKey {
             id: "k1".into(),
             slot: 0,
+        width: None,
+        appearance: None,
+        height: None,
             label: "a".into(),
             show_label: true,
             image: Some(sha.clone()),

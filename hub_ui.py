@@ -11,6 +11,7 @@ from pathlib import Path
 
 SOCKET = Path.home() / ".local/state/tossfront-hub/runtime/tossfront-hub.sock"
 DECK_FILE = Path.home() / ".local/state/toss-debian-launcher/deck.json"
+UI_VERSION = "@TOSSFRONT_UI_VERSION@"
 ADDRESS = ("127.0.0.1", 47821)
 state = {"event": "", "candidate": None}
 hub_deck = {"ha": {"ok": False, "states": {}}}
@@ -39,6 +40,8 @@ def watch():
                     event = json.loads(line)
                     kind = event.get("event")
                     with lock:
+                        if kind == "peer_version":
+                            state["update_notice"] = "수신기 또는 PC 커넥터 업데이트가 필요해요"
                         if kind == "pair_code":
                             state["candidate"] = {k:event.get(k) for k in ("name","code")}
                         elif kind == "update_available":
@@ -267,12 +270,24 @@ class Handler(BaseHTTPRequestHandler):
         except (OSError, ValueError, KeyError):
             self.respond(503,{})
 
+    def matching_version(self):
+        version = request({"op": "info"}, "info").get("version")
+        return UI_VERSION.startswith("@") or version == UI_VERSION
+
     def do_GET(self):
         if self.path.startswith("/img/"):
             return self.image(self.path[5:])
+        if self.allowed() and self.path == "/health":
+            try:
+                healthy = self.matching_version() and request({"op": "list"}, "paired").get("event") == "paired"
+            except (OSError, ValueError):
+                healthy = False
+            return self.respond(200 if healthy else 503, {"ok": healthy})
         if not self.allowed() or self.path != "/state":
             return self.respond(403,{})
         try:
+            if not self.matching_version():
+                return self.respond(409, {"error": "업데이트 적용 중"})
             expire_update_install()
             value = request({"op":"list"},"paired")
             with lock:
@@ -291,6 +306,9 @@ class Handler(BaseHTTPRequestHandler):
             value["bluetooth"] = any(Path("/sys/class/bluetooth").glob("hci*"))
             value["external_mouse"] = external_mouse()
             self.respond(200,value)
+            if self.headers.get("X-Toss-Screen") == "qml" and not self.server.screen_seen.is_set():
+                self.server.screen_seen.set()
+                print("QML GET /state HTTP 200", flush=True)
         except (OSError, ValueError):
             self.respond(503,{})
 
@@ -298,6 +316,8 @@ class Handler(BaseHTTPRequestHandler):
         if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/update-install","/press","/power"):
             return self.respond(403,{})
         try:
+            if not self.matching_version():
+                return self.respond(409, {"error": "업데이트 적용 중"})
             if self.path == "/power":
                 size = int(self.headers.get("Content-Length","0"))
                 if not 1 <= size <= 64:
@@ -395,4 +415,6 @@ class Handler(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     threading.Thread(target=watch,daemon=True).start()
     # 버튼 이미지 여러 장을 동시에 받도록 스레드 서버 / Threaded so several key images load at once
-    ThreadingHTTPServer(ADDRESS,Handler).serve_forever()
+    with ThreadingHTTPServer(ADDRESS, Handler) as server:
+        server.screen_seen = threading.Event()
+        server.serve_forever()

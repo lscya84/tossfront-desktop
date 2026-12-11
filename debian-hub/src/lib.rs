@@ -87,6 +87,7 @@ pub enum Event {
         states: BTreeMap<String, TileState>,
     },
     /// GitHub에 새 수신기 버전이 있음 / A newer hub release exists on GitHub.
+    PeerVersion { version: String },
     UpdateAvailable {
         current: String,
         latest: String,
@@ -272,7 +273,7 @@ impl Hub {
     pub async fn press(&self, page: &str, key: &str) -> Result<()> {
         let action = self.deck().find(page, key).map(|k| k.action.clone()).ok_or_else(|| anyhow!("버튼 없음 / no such key"))?;
         match action {
-            KeyAction::None => Ok(()),
+            KeyAction::None | KeyAction::Sensor { .. } | KeyAction::Weather { .. } | KeyAction::Metric { .. } => Ok(()),
             KeyAction::Hotkey { .. } => {
                 let pcs = self.connected();
                 let [(fingerprint, _)] = pcs.as_slice() else { bail!("PC 한 대만 연결해 주세요 / connect exactly one PC") };
@@ -312,6 +313,12 @@ impl Hub {
     }
 
     /// 덱 화면에 알림을 보낸다 / Broadcast an event to local clients.
+    pub fn announce_update(&self, version: &str) {
+        for (_, sender) in self.shared.connectors.lock().unwrap().values() {
+            let _ = sender.send(Down::UpdateNotice { version: version.into() });
+        }
+    }
+
     pub fn emit(&self, ev: Event) {
         let _ = self.shared.events.send(ev);
     }
@@ -428,6 +435,7 @@ fn save_paired(dir: &Path, list: &[Paired]) -> Result<()> {
 }
 
 async fn handle(shared: Arc<Shared>, acceptor: TlsAcceptor, tcp: TcpStream) -> Result<()> {
+    let local_addr = tcp.local_addr()?;
     tcp.set_nodelay(true)?;
     let stream = timeout(HANDSHAKE_TIMEOUT, acceptor.accept(tcp)).await.context("TLS 시간 초과 / TLS timed out")??;
     let peer_fp = tls::peer_fingerprint(stream.get_ref().1).ok_or_else(|| anyhow!("클라이언트 인증서 없음 / no client cert"))?;
@@ -435,7 +443,7 @@ async fn handle(shared: Arc<Shared>, acceptor: TlsAcceptor, tcp: TcpStream) -> R
     let (mut tx, mut rx) = wire::lines(stream).split();
     let first = timeout(HANDSHAKE_TIMEOUT, wire::recv::<_, Up>(&mut rx)).await.context("첫 메시지 없음 / no first message")??;
     match (first, known) {
-        (Some(Up::Hello { name, .. }), Some(p)) => session(shared, tx, rx, peer_fp, if name.is_empty() { p.name } else { name }).await,
+        (Some(Up::Hello { name, version, .. }), Some(p)) => session(shared, tx, rx, peer_fp, if name.is_empty() { p.name } else { name }, version, local_addr).await,
         (Some(Up::PairRequest { name, .. }), _) => pairing(shared, tx, rx, peer_fp, name).await,
         _ => {
             let _ = wire::send(&mut tx, &Down::Bye { reason: "페어링되지 않은 기기 / not paired".into() }).await;
@@ -503,8 +511,14 @@ async fn pairing(shared: Arc<Shared>, mut tx: Tx, mut rx: Rx, peer_fp: String, n
     }
 }
 
-async fn session(shared: Arc<Shared>, mut tx: Tx, mut rx: Rx, fp: String, name: String) -> Result<()> {
-    wire::send(&mut tx, &Down::Hello { v: PROTOCOL_VERSION, name: shared.name.clone() }).await?;
+async fn session(shared: Arc<Shared>, mut tx: Tx, mut rx: Rx, fp: String, name: String, version: String, local_addr: SocketAddr) -> Result<()> {
+    wire::send(&mut tx, &Down::Hello {
+        v: PROTOCOL_VERSION, name: shared.name.clone(),
+        version: Some(update::CURRENT.into()), deck_schema: Some(DeckLayout::default().version),
+    }).await?;
+    if version != update::CURRENT {
+        let _ = shared.events.send(Event::PeerVersion { version });
+    }
     wire::send(&mut tx, &Down::Activity { active: shared.active.load(Ordering::Relaxed) }).await?;
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Down>();
     // 같은 PC가 다시 붙으면 이전 연결을 대체 / A reconnect replaces the previous session.
@@ -512,7 +526,7 @@ async fn session(shared: Arc<Shared>, mut tx: Tx, mut rx: Rx, fp: String, name: 
     let _ = shared.events.send(Event::Connected { name: name.clone(), fingerprint: fp.clone() });
     tracing::info!("PC 연결 / connected: {name}");
 
-    let result = pump(&shared, &mut tx, &mut rx, &fp, &out_tx, &mut out_rx).await;
+    let result = pump(&Hub { shared: shared.clone(), local_addr }, &mut tx, &mut rx, &fp, &out_tx, &mut out_rx).await;
 
     {
         let mut map = shared.connectors.lock().unwrap();
@@ -526,13 +540,14 @@ async fn session(shared: Arc<Shared>, mut tx: Tx, mut rx: Rx, fp: String, name: 
 }
 
 async fn pump(
-    shared: &Arc<Shared>,
+    hub: &Hub,
     tx: &mut Tx,
     rx: &mut Rx,
     fp: &str,
     out_tx: &mpsc::UnboundedSender<Down>,
     out_rx: &mut mpsc::UnboundedReceiver<Down>,
 ) -> Result<()> {
+    let shared = &hub.shared;
     loop {
         tokio::select! {
             m = timeout(IDLE_TIMEOUT, wire::recv::<_, Up>(rx)) => {
@@ -557,6 +572,18 @@ async fn pump(
                     }
                     Some(Up::Result { id, ok, error }) => { let _ = shared.events.send(Event::Result { fingerprint, id, ok, error }); }
                     Some(Up::Ping { t }) => wire::send(tx, &Down::Pong { t }).await?,
+                    Some(Up::Request { id, req: HubRequest::UpdateApply { version } }) => {
+                        let _ = shared.events.send(Event::PeerVersion { version: version.clone() });
+                        let h = hub.clone();
+                        let reply_tx = out_tx.clone();
+                        tokio::spawn(async move {
+                            let reply = match update::apply_expected(&h, Some(&version)).await {
+                                Ok(_) => HubReply::Ok,
+                                Err(e) => HubReply::Error { message: format!("{e:#}") },
+                            };
+                            let _ = reply_tx.send(Down::Reply { id, reply });
+                        });
+                    }
                     Some(Up::Request { id, req }) => {
                         let s = shared.clone();
                         let reply_tx = out_tx.clone();
@@ -581,6 +608,8 @@ async fn pump(
 fn handle_request(shared: &Shared, req: HubRequest) -> HubReply {
     let err = |e: anyhow::Error| HubReply::Error { message: format!("{e:#}") };
     match req {
+        HubRequest::UpdateApply { .. } => HubReply::Error { message: "invalid update request".into() },
+        HubRequest::UpdateStatus => update::status(&shared.dir),
         HubRequest::GetDeck => HubReply::Deck { layout: shared.deck.lock().unwrap().clone(), images: shared.store.images() },
         HubRequest::GetImage { sha } => match shared.store.read_image(&sha) {
             Some(bytes) => {

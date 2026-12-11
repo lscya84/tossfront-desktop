@@ -11,6 +11,8 @@ pub enum Up {
         v: u32,
         name: String,
         version: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        deck_schema: Option<u32>,
     },
     PairRequest {
         v: u32,
@@ -59,6 +61,10 @@ pub enum Down {
     Hello {
         v: u32,
         name: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        deck_schema: Option<u32>,
     },
     PairAccepted {
         name: String,
@@ -71,6 +77,7 @@ pub enum Down {
         action: Action,
     },
     /// 화면이 꺼지거나 덱이 숨으면 false: 지표 수집을 멈춘다 / false pauses metric collection.
+    UpdateNotice { version: String },
     Activity {
         active: bool,
     },
@@ -208,4 +215,20 @@ mod tests {
         let s = serde_json::to_string(&m).unwrap();
         assert_eq!(serde_json::from_str::<Up>(&s).unwrap(), m);
     }
+}
+
+pub fn version_is_newer(candidate: &str, installed: &str) -> bool {
+    fn parts(value: &str) -> Vec<u64> {
+        value.trim_start_matches('v').split('.').map(|part| part.parse().unwrap_or(0)).collect()
+    }
+    parts(candidate) > parts(installed)
+}
+
+#[cfg(test)]
+#[test]
+fn legacy_hello_without_schema_remains_readable() {
+    let hub: Down = serde_json::from_str(r#"{"type":"hello","v":1,"name":"old hub"}"#).unwrap();
+    assert!(matches!(hub, Down::Hello { version: None, deck_schema: None, .. }));
+    let pc: Up = serde_json::from_str(r#"{"type":"hello","v":1,"name":"old pc","version":"0.6.1"}"#).unwrap();
+    assert!(matches!(pc, Up::Hello { deck_schema: None, .. }));
 }

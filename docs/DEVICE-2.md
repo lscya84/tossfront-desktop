@@ -15,7 +15,21 @@
 - 설정의 ‘수신기 업데이트’를 누르면 GitHub를 다시 조회합니다. 새 버전 발견 시 설정 아이콘과 해당 행에 점을 표시합니다.
 - 구형 런처는 종료하고 실행 경로에서 제거했습니다. 현재 화면에는 구형 QML 모듈이나 구형 수신기에 대한 런타임 의존성이 없습니다.
 
-## 재현
+## SysVinit / X11 시작 및 재시작
+
+기존 SysVinit과 X11 세션을 유지합니다. Git 저장소의
+`debian-hub/ops/tossfront-desktop`을 기존 X11 자동 시작 항목이 가리키는
+`~/.local/bin/tossfront-desktop`에 설치합니다. 기존 스크립트와 수신기를 먼저 백업합니다.
+수신기가 로컬 소켓에 응답한 뒤 `ui/current/hub_ui.py`를 시작하고,
+`/health`가 통과하면 `ui/current/Main.qml`을 실행합니다.
+그래픽 환경은 자동 시작 세션의 DISPLAY·XAUTHORITY를 상속합니다.
+
+그룹을 재시작하려면 해당 세션의 `tossfront-desktop` 감독 프로세스에 HUP을 보냅니다.
+세 자식 프로세스 PID가 바뀌었는지, 어댑터가 `/health`에 200을 반환하는지,
+실제 QML의 `GET /state`가 `~/.local/state/tossfront-desktop/adapter.log`에
+`QML GET /state HTTP 200`으로 남았는지 확인합니다.
+
+## 긴급 수동 절차
 
 1. [공식 릴리스](https://github.com/lscya84/tossfront-desktop/releases/tag/v0.3.0)의 아키텍처에 맞는 수신기를 대응 SHA-256 파일로 검증 후 설치합니다. 기존 수신기 설정과 키는 장치에 그대로 둡니다.
 2. 아래 디렉터리를 만들어 실행합니다. 장치의 그래픽 세션과 별도로 SSH에서 시작할 때는 해당 세션의 `DISPLAY`와 `XAUTHORITY`를 사용합니다.
@@ -25,7 +39,7 @@
    XDG_RUNTIME_DIR="$HOME/.local/state/tossfront-hub/runtime" tossfront-hub serve
    ```
 
-3. 동일 Linux 사용자로 다른 프로세스에서 `python3 hub_ui.py`를 실행합니다. 어댑터는 위 경로의 유닉스 소켓을 사용하고, HTTP는 `127.0.0.1:47821`에만 엽니다. 그래픽 세션에서 이 디렉터리의 `Main.qml`을 Qt 6 `qmlscene`으로 실행합니다. 2호기에서는 `QT_QUICK_BACKEND=software`를 사용했습니다. 동일 글꼴을 원하면 정식 Pretendard Regular TTF를 옆에 `pretendard_regular.ttf`로 둡니다.
+3. 동일 Linux 사용자로 다른 프로세스에서 `python3 hub_ui.py`를 실행합니다. 어댑터는 위 경로의 유닉스 소켓을 사용하고, HTTP는 `127.0.0.1:47821`에만 엽니다. 그래픽 세션에서 이 디렉터리의 `Main.qml`을 Qt 6 `qmlscene`으로 실행합니다. 2호기에서는 `QT_QUICK_BACKEND=software`를 사용했습니다. 동일 글꼴을 원하면 정식 Pretendard Regular TTF를 `~/.local/share/fonts/pretendard_regular.ttf`에 둡니다.
 4. 버튼 배치는 로컬 `~/.local/state/toss-debian-launcher/deck.json`에 저장합니다. PC에서 허용 명령 이름을 등록한 후 런처 버튼에 같은 이름을 입력합니다. 실제 PC 경로나 명령 인수를 런처에 등록하지 않습니다.
 
 ## 별도 운영 항목
@@ -40,3 +54,15 @@
 - 앞선 실기기 시험: Windows 볼륨 명령 ACK 및 상태 수신, 좌우 스와이프의 중간 화면, PC 응답 상실 뒤 스마트홈 전환과 기존 PC 재연결, 길게 누르는 도중 편집 화면 열림, ‘v0.3.0 · 최신 버전’ 표시.
 - 후속 확인: 이전 0% 응답이 늦게 들어오는 100% 볼륨 변경을 QML에서 재현해 되튐 방지 확인; 2호기 설정 및 PC 연결 메뉴, 정사각형 버튼과 간격, KST 표시 확인.
 - 미검증/미지원: 실제 최신 릴리스가 있을 때 배지 및 자동 설치, Windows 프로그램 실행, Windows 실측 게임 FPS, 전원 종료 명령. FPS는 현재 커넥터가 제공하지 않습니다. PC 종료(지금·예약·취소)는 커넥터 v0.5.0부터 지원합니다(실기기 미검증).
+
+
+## 시험판 및 복구
+
+- 새 버전은 CI에서 [GitHub 시험판](https://github.com/lscya84/tossfront-desktop/releases)으로
+  올라갑니다. 운영 자동 업데이트는 시험판을 건너뜁니다. 시험판은 자동 업데이트를
+  끈 격리 환경이나 허가된 시험 기기에 수동 설치해 확인하고, 확인 전에는 정식으로 전환하지 않습니다.
+- PC 트레이의 업데이트는 수신기의 같은 버전 및 화면 점검이 통과해야 MSI를 실행합니다.
+  최초 전환 시 통합 업데이트를 모르는 기존 수신기는 먼저 수동으로 갱신해야 합니다.
+- 수신기는 이전 실행 파일을 `tossfront-hub.prev`, 기존 덱 배치를
+  `layout.json.<이전 버전>`에 보존합니다. `tossfront-hub rollback`으로 이전 묶음을
+  복구하고, PC는 이전에 검증한 MSI로 복구합니다.

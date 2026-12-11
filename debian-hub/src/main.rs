@@ -9,6 +9,8 @@ use tokio::net::UnixStream;
 use tokio_util::codec::{Framed, LinesCodec};
 use tossfront_hub::{local, Hub};
 
+mod ui;
+
 const HELP: &str = "tossfront-hub <명령 / command>
   serve [--listen 0.0.0.0:47820]   수신기 실행 / run the hub
   pair                             PC 페어링 받기 / accept a new PC
@@ -18,6 +20,8 @@ const HELP: &str = "tossfront-hub <명령 / command>
   list                             페어링 목록 / list paired PCs
   unpair <지문 앞부분>             페어링 삭제 / remove a PC
   info                             이름·지문·버전 / name, fingerprint, version
+  ui-source <hub_ui.py|Main.qml>    내장 화면 출력 / print embedded UI source
+  rollback                         직전 수신기·화면·배치로 복구 / restore previous receiver, UI, and layout
   update                           GitHub 새 버전 설치 / install a newer release
                                    예: '{\"kind\":\"set_volume\",\"level\":35}'";
 
@@ -55,6 +59,7 @@ async fn main() -> Result<()> {
     match args.first().map(String::as_str) {
         Some("serve") => {
             let listen = args.iter().position(|a| a == "--listen").and_then(|i| args.get(i + 1)).map(String::as_str);
+            ui::install()?;
             let hub = Hub::start(&config_dir()?, listen).await?;
             tokio::spawn(tossfront_hub::update::watch(hub.clone()));
             let socket = local::default_socket_path();
@@ -112,6 +117,26 @@ async fn main() -> Result<()> {
         Some("list") => println!("{}", request(&mut open().await?, json!({"op": "list"}), "paired").await?),
         Some("unpair") if args.len() >= 2 => {
             println!("{}", request(&mut open().await?, json!({"op": "unpair", "fingerprint": args[1]}), "unpaired").await?)
+        }
+        Some("ui-source") => {
+            let source = match args.get(1).map(String::as_str) {
+                Some("hub_ui.py") => std::borrow::Cow::Owned(ui::adapter_source()),
+                Some("Main.qml") => std::borrow::Cow::Borrowed(ui::LAUNCHER),
+                _ => bail!("usage: tossfront-hub ui-source <hub_ui.py|Main.qml>"),
+            };
+            std::io::stdout().lock().write_all(source.as_bytes())?;
+        }
+        #[cfg(unix)]
+        Some("rollback") => {
+            let exe = std::env::current_exe()?.with_extension("");
+            tossfront_hub::update::rollback(&config_dir()?, &exe)?;
+            if args.get(1).map(String::as_str) != Some("--no-restart") {
+                let pid = std::fs::read_to_string(dirs::home_dir().context("missing home")?.join(".local/state/tossfront-desktop/supervisor.pid"))?;
+                let pid: u32 = pid.trim().parse()?;
+                if pid <= 1 || !std::process::Command::new("/bin/kill").args(["-HUP", &pid.to_string()]).status()?.success() {
+                    bail!("desktop group restart failed");
+                }
+            }
         }
         Some("update") => update().await?,
         Some("info") => println!("{}", request(&mut open().await?, json!({"op": "info"}), "info").await?),

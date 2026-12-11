@@ -1,0 +1,106 @@
+#!/bin/sh
+# Run from the existing X11 desktop autostart (SysVinit).
+set -eu
+umask 077
+state="$HOME/.local/state/tossfront-desktop"
+runtime="$HOME/.local/state/tossfront-hub/runtime"
+ui="$HOME/.local/share/tossfront-hub/ui/current"
+hub="$HOME/.local/bin/tossfront-hub"
+config="${TOSSFRONT_HUB_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/tossfront-hub}"
+install -d -m 700 "$config"
+install -d -m 700 "$state" "$runtime"
+exec 9>"$state/session.lock"
+flock -n 9 || exit 0
+printf "%s\n" "$$" >"$state/supervisor.pid"
+
+hub_pid= adapter_pid= qml_pid= restart=0
+stop_group() {
+    for child in "$qml_pid" "$adapter_pid" "$hub_pid"; do
+        [ -z "$child" ] || kill "$child" 2>/dev/null || :
+    done
+    for child in "$qml_pid" "$adapter_pid" "$hub_pid"; do
+        [ -z "$child" ] || wait "$child" 2>/dev/null || :
+    done
+    hub_pid= adapter_pid= qml_pid=
+}
+cleanup() {
+    stop_group
+    rm -f "$state/supervisor.pid" "$config/update.ready"
+}
+recover_startup() {
+    stop_group
+    [ -f "$config/update.pending" ] || return 1
+    "$hub.prev" rollback --no-restart
+}
+trap cleanup EXIT
+trap 'exit 0' INT TERM
+trap 'restart=1' HUP
+
+while :; do
+    restart=0
+    rm -f "$config/update.ready"
+    started=$(cut -d. -f1 /proc/uptime)
+    deadline=$((started + 60))
+    TOSSFRONT_DESKTOP_SUPERVISOR=$$ XDG_RUNTIME_DIR="$runtime" "$hub" serve >"$state/hub.log" 2>&1 9>&- &
+    hub_pid=$!
+    ready=0
+    for attempt in $(seq 1 15); do
+        [ "$restart" -eq 0 ] || break
+        if XDG_RUNTIME_DIR="$runtime" timeout 1 "$hub" info >/dev/null 2>&1; then
+            ready=1
+            break
+        fi
+        kill -0 "$hub_pid" || break
+        sleep 1
+    done
+    if [ "$restart" -eq 1 ]; then stop_group; continue; fi
+    if [ "$ready" -ne 1 ]; then
+        echo "receiver not ready; see hub.log" >&2
+        recover_startup && continue
+        exit 1
+    fi
+
+    python3 "$ui/hub_ui.py" >"$state/adapter.log" 2>&1 9>&- &
+    adapter_pid=$!
+    ready=0
+    for attempt in $(seq 1 15); do
+        [ "$restart" -eq 0 ] || break
+        kill -0 "$adapter_pid" || break
+        if curl -fsS --max-time 1 -H 'X-Toss-Launcher: hub-ui' http://127.0.0.1:47821/health >/dev/null; then
+            ready=1
+            break
+        fi
+        sleep 1
+    done
+    if [ "$restart" -eq 1 ]; then stop_group; continue; fi
+    if [ "$ready" -ne 1 ]; then
+        echo "adapter not ready; see adapter.log" >&2
+        recover_startup && continue
+        exit 1
+    fi
+
+    QT_QUICK_BACKEND=software /usr/lib/qt6/bin/qmlscene "$ui/Main.qml" >"$state/qml.log" 2>&1 9>&- &
+    qml_pid=$!
+    while [ "$restart" -eq 0 ] && ! grep -Fxq 'QML GET /state HTTP 200' "$state/adapter.log"; do
+        if ! kill -0 "$hub_pid" "$adapter_pid" "$qml_pid" || [ "$(cut -d. -f1 /proc/uptime)" -ge "$deadline" ]; then
+            echo "no successful QML /state request within 60 seconds" >&2
+            break
+        fi
+        sleep 1
+    done
+    if [ "$restart" -eq 0 ]; then
+        if ! grep -Fxq 'QML GET /state HTTP 200' "$state/adapter.log"; then
+            recover_startup && continue
+            exit 1
+        fi
+        version=$(basename "$(readlink "$ui")")
+        printf "%s" "$version" >"$config/update.ready.new"
+        mv "$config/update.ready.new" "$config/update.ready"
+        rm -f "$config/update.pending"
+    fi
+    while [ "$restart" -eq 0 ]; do
+        kill -0 "$hub_pid" "$adapter_pid" "$qml_pid" || exit 1
+        sleep 1
+    done
+    stop_group
+done

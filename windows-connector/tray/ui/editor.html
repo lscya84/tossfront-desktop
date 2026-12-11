@@ -71,9 +71,42 @@
     </section>
 
     <aside class="right">
-      <p id="pick" class="pick">버튼을 고르거나 빈 칸을 눌러 추가하세요</p>
+      <section id="pick">
+        <h2>위젯 목록</h2>
+        <p>카드를 빈 칸에 끌어 놓으세요.</p>
+        <div id="widgets" aria-label="끌어서 추가할 위젯">
+          <section class="widget-group">
+            <h3>PC 성능</h3>
+            <div class="widget-options">
+              <button type="button" draggable="true" data-widget="system">PC 성능 통합</button>
+              <button type="button" draggable="true" data-widget="cpu">CPU</button>
+              <button type="button" draggable="true" data-widget="gpu">GPU</button>
+              <button type="button" draggable="true" data-widget="ram">RAM</button>
+              <button type="button" draggable="true" data-widget="fps">FPS</button>
+            </div>
+          </section>
+          <section class="widget-group">
+            <h3>스마트홈</h3>
+            <div class="widget-options">
+              <button type="button" draggable="true" data-widget="ha">HA 제어</button>
+              <button type="button" draggable="true" data-widget="sensor">센서 값</button>
+              <button type="button" draggable="true" data-widget="weather">날씨</button>
+            </div>
+          </section>
+          <section class="widget-group">
+            <h3>기본</h3>
+            <div class="widget-options">
+              <button type="button" draggable="true" data-widget="none">기본 버튼</button>
+              <button type="button" draggable="true" data-widget="run">PC 프로그램</button>
+              <button type="button" draggable="true" data-widget="clock">시계</button>
+              <button type="button" draggable="true" data-widget="date">날짜</button>
+            </div>
+          </section>
+        </div>
+      </section>
       <div id="insp" hidden>
-        <section class="card">
+        <div class="row"><h2>위젯 속성</h2><button id="back-widgets">위젯 목록</button></div>
+        <section class="card" id="appearance" aria-label="버튼 모양">
           <div class="imgbox">
             <canvas id="crop" width="288" height="288" tabindex="0" aria-label="버튼 이미지. Ctrl+V로 붙여넣기"></canvas>
             <p id="paste-hint" class="paste-hint">Ctrl+V로 이미지 붙여넣기<br><small>또는 파일을 끌어다 놓기</small></p>
@@ -85,12 +118,20 @@
             </div>
           </div>
           <div class="row"><span>바탕</span><div class="swatches" id="bg"></div></div>
+          <div class="row"><button id="image-file">이미지 파일</button><input id="image-input" type="file" accept="image/*" hidden><button id="exe-icon">EXE 아이콘</button></div>
           <div class="row end"><button id="img-clear" class="ghost">이미지 지우기</button></div>
         </section>
 
         <section class="card">
           <label class="row"><span>이름</span><input id="label" maxlength="24"></label>
-          <label class="row"><span>이름 표시</span><input type="checkbox" id="show-label" class="toggle"></label>
+          <label class="row">캡션 위치<select id="style-caption"><option value="inside">카드 안</option><option value="below">카드 아래</option><option value="hidden">숨김</option></select></label>
+          <label class="row">카드 모양<select id="style-shape"><option value="rounded">둥근 모서리</option><option value="none">직각</option><option value="circle">둥글게</option></select></label>
+          <label class="row">테두리<input id="style-border" type="checkbox"></label>
+          <label class="row">투명 배경<input id="style-transparent" type="checkbox"></label>
+          <label class="row">글꼴<select id="style-font"><option value="pretendard">Pretendard</option><option value="sans">기본 산세리프</option><option value="mono">고정폭</option><option value="noto_sans_kr">본고딕</option><option value="noto_serif_kr">본명조</option><option value="noto_mono_kr">본고딕 고정폭</option></select></label>
+          <label class="row">글자 크기<input id="style-size" type="number" min="12" max="36"></label>
+          <label class="row">굵게<input id="style-bold" type="checkbox"></label>
+          <label class="row">글자 색<input id="style-color" type="color"></label>
         </section>
 
         <section class="card">
@@ -103,6 +144,7 @@
               <option value="volume">볼륨</option>
               <option value="sleep">PC 절전</option>
               <option value="lock">PC 잠금</option>
+              <option value="system">PC 성능 통합</option><option value="clock">시계</option><option value="date">날짜</option><option value="weather">날씨</option><option value="cpu">CPU</option><option value="gpu">GPU</option><option value="ram">RAM</option><option value="fps">FPS</option><option value="sensor">센서 값 표시</option>
               <option value="ha">스마트홈</option>
             </select>
           </label>
@@ -129,6 +171,10 @@
           </div>
         </section>
 
+        <section class="card">
+          <label class="row">너비(칸) <input id="widget-width" type="number" min="1" max="6"></label>
+          <label class="row">높이(칸) <input id="widget-height" type="number" min="1" max="6"></label>
+        </section>
         <button id="del" class="danger">버튼 삭제</button>
       </div>
     </aside>

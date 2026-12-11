@@ -22,7 +22,7 @@ pub fn open(app: &AppHandle) {
     crate::close_main(app);
     let built = WebviewWindowBuilder::new(app, "editor", WebviewUrl::App("editor.html".into()))
         .title("덱 편집 · 토스 커넥터")
-        .inner_size(1180.0, 780.0)
+        .inner_size(crate::WIN_W, crate::WIN_H)
         .min_inner_size(960.0, 640.0)
         .center()
         .build();
@@ -95,6 +95,9 @@ pub async fn deck_save(
     programs: Vec<ProgramIn>,
     presentmon_path: Option<String>,
 ) -> Result<(), String> {
+    if state.agent.status().borrow().hub_deck_schema.is_some_and(|schema| layout.version > schema) {
+        return Err("2호기 수신기를 업데이트해 주세요".into());
+    }
     layout.validate()?;
     let presentmon_path =
         presentmon_path.map(|path| std::path::PathBuf::from(path.trim().trim_matches('"'))).filter(|path| !path.as_os_str().is_empty());
@@ -193,4 +196,45 @@ pub async fn pick_program(app: AppHandle) -> Option<String> {
     .ok()
     .flatten()
     .map(|p| p.to_string())
+}
+
+#[tauri::command]
+pub async fn exe_icon(path: String) -> Result<String, String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let path = std::path::PathBuf::from(path);
+        if !path.is_absolute() || !path.is_file() || !path.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) {
+            return Err("실행 파일(.exe)을 선택해 주세요".into());
+        }
+        tauri::async_runtime::spawn_blocking(move || {
+            let output = std::process::Command::new("powershell.exe")
+                .args(["-NoProfile", "-NonInteractive", "-Command", r#"
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Drawing
+$icon = [System.Drawing.Icon]::ExtractAssociatedIcon($env:TOSSFRONT_ICON_PATH)
+if ($null -eq $icon) { throw 'No executable icon' }
+$bitmap = $icon.ToBitmap()
+$stream = [System.IO.MemoryStream]::new()
+try {
+  $bitmap.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
+  [Convert]::ToBase64String($stream.ToArray())
+} finally { $stream.Dispose(); $bitmap.Dispose(); $icon.Dispose() }
+"#])
+                .env("TOSSFRONT_ICON_PATH", path)
+                .creation_flags(0x08000000)
+                .output()
+                .map_err(|e| e.to_string())?;
+            if !output.status.success() || output.stdout.len() > 512 * 1024 {
+                return Err("실행 파일에서 아이콘을 가져오지 못했어요".into());
+            }
+            let value = String::from_utf8(output.stdout).map_err(|e| e.to_string())?;
+            Ok(value.trim().to_string())
+        }).await.map_err(|e| e.to_string())?
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = path;
+        Err("실행 파일 아이콘 가져오기는 Windows에서 사용할 수 있어요".into())
+    }
 }
