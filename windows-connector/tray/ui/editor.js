@@ -262,13 +262,19 @@ function fitGrid() {
   const p = page();
   const grid = $("grid");
   const scale = $("edit-frame").clientWidth / 800;
-  const { gap, caption, side } = deviceGridGeometry(p);
-  $("edit-frame").style.setProperty("--frame-scale", scale);
-  grid.style.gap = gap * scale + "px";
-  grid.style.width = (side * p.columns + gap * (p.columns - 1)) * scale + "px";
-  grid.style.setProperty("--widget-row", (side + caption) * scale + "px");
-  grid.style.setProperty("--widget-font", Math.max(17, side * .15) * scale + "px");
-  grid.style.setProperty("--widget-value-font", Math.max(17, side * .20) * scale + "px");
+  const gap = 6;
+  const caption = 13;
+  const frame = $("edit-frame");
+  const width = frame.clientWidth - 20;
+  const height = frame.clientHeight - $("edit-title").offsetHeight - 12;
+  const side = Math.max(26, Math.floor(Math.min((width - gap * (p.columns - 1)) / p.columns,
+    (height - p.rows * caption - gap * (p.rows - 1)) / p.rows)));
+  frame.style.setProperty("--frame-scale", scale);
+  grid.style.gap = gap + "px";
+  grid.style.width = side * p.columns + gap * (p.columns - 1) + "px";
+  grid.style.setProperty("--widget-row", (side + caption) + "px");
+  grid.style.setProperty("--widget-font", Math.max(11, side * .20) + "px");
+  grid.style.setProperty("--widget-value-font", Math.max(12, side * .25) + "px");
 }
 
 const fonts = {pretendard:"Pretendard, sans-serif", sans:"sans-serif", mono:"monospace", noto_sans_kr:'"Noto Sans CJK KR", "Noto Sans KR", sans-serif', noto_serif_kr:'"Noto Serif CJK KR", "Noto Serif KR", serif', noto_mono_kr:'"Noto Sans Mono CJK KR", "Noto Sans Mono CJK KR", monospace', jua:"Jua, sans-serif", gaegu:"Gaegu, sans-serif", dongle:"Dongle, sans-serif"};
@@ -327,9 +333,15 @@ function widgetGraphic(kind, state, sample = false) {
   icon.textContent = symbol;
   return icon;
 }
+let selectedWidget = null;
 const preferredWidgetWidths = { weather: 2, system: 4 };
 
 function placeWidget(kind, slot) {
+  if (!kind || !layout) return;
+  if (["sensor", "weather"].includes(kind) && !entities.some((entity) => entity.domain === kind)) return say("Home Assistant를 연결하고 기기 목록을 불러와 주세요", true);
+  if (kind === "ha" && !entities.some((entity) => Object.hasOwn(SERVICES, entity.domain))) return say("Home Assistant를 연결하고 기기 목록을 불러와 주세요", true);
+  selectedWidget = null;
+  for (const button of $("widgets").querySelectorAll("[aria-pressed]")) button.setAttribute("aria-pressed", "false");
   const p = page();
   const preferred = preferredWidgetWidths[kind] || 1;
   const available = Math.min(preferred, p.columns - slot % p.columns);
@@ -369,6 +381,12 @@ for (const widget of $("widgets").querySelectorAll("[data-widget]")) {
   size.className = "widget-size";
   size.textContent = `${preferredWidgetWidths[widget.dataset.widget] || 1}×1`;
   widget.append(size);
+  widget.setAttribute("aria-pressed", "false");
+  widget.onclick = () => {
+    selectedWidget = selectedWidget === widget.dataset.widget ? null : widget.dataset.widget;
+    for (const button of $("widgets").querySelectorAll("[data-widget]")) button.setAttribute("aria-pressed", String(button.dataset.widget === selectedWidget));
+    say(selectedWidget ? "배치 편집의 빈 칸을 눌러 주세요" : "");
+  };
   widget.ondragstart = (event) => event.dataTransfer.setData("application/x-toss-widget", widget.dataset.widget);
 }
 
@@ -423,32 +441,38 @@ function resizeHandle(key, cell) {
   return handle;
 }
 
-// Render an inert copy of the draft with the receiver's 800×1280 grid geometry.
-function renderDevicePreview(p, cells) {
-  const grid = $("preview-grid");
-  const { gap, caption, side } = deviceGridGeometry(p);
-  grid.style.width = side * p.columns + gap * (p.columns - 1) + "px";
-  grid.style.gridTemplateColumns = `repeat(${p.columns}, minmax(0, 1fr))`;
-  grid.style.setProperty("--widget-row", side + caption + "px");
-  grid.style.setProperty("--widget-font", Math.max(17, side * 0.15) + "px");
-  grid.style.setProperty("--widget-value-font", Math.max(17, side * 0.20) + "px");
-  $("edit-title").textContent = $("preview-title").textContent = p.id === "home" ? "스마트홈" : p.program || p.name || "스트림덱";
-  grid.replaceChildren(...cells.map((cell) => {
-    const copy = cell.cloneNode(true);
-    copy.querySelectorAll(".resize-handle, .resize-outline").forEach((el) => el.remove());
-    const box = copy.querySelector(".slot");
-    box.classList.remove("sel");
-    box.draggable = false;
-    if (!box.classList.contains("key")) box.textContent = "";
-    const look = p.keys.find((key) => key.slot === Number(box.dataset.slot))?.appearance;
-    if (look) copy.querySelectorAll(".cap, .inside-caption").forEach((el) => { el.style.fontSize = look.size + "px"; });
-    return copy;
-  }));
+let renderTimer;
+let previewRevision = 0;
+let previewBusy = false;
+async function renderDevicePreview(p) {
+  $("edit-title").textContent = p.id === "home" ? "스마트홈" : p.program || p.name || "스트림덱";
+  const revision = ++previewRevision;
+  const draft = structuredClone(p);
+  clearTimeout(renderTimer);
+  $("preview-image").hidden = true;
+  $("preview-status").hidden = false;
+  $("preview-status").textContent = "2호기에서 렌더링 중…";
+  const render = async () => {
+    if (revision !== previewRevision) return;
+    if (previewBusy) { renderTimer = setTimeout(render, 150); return; }
+    previewBusy = true;
+    try {
+      const missing = draft.keys.some((key) => key.image && !hubImages.has(key.image));
+      if (missing) throw Error("새 아이콘은 저장 후 2호기 미리보기에 표시됩니다");
+      const png = await invoke("render_deck_preview", {page:draft});
+      if (revision !== previewRevision) return;
+      $("preview-image").src = "data:image/png;base64," + png;
+      $("preview-image").hidden = false;
+      $("preview-status").hidden = true;
+    } catch (error) {
+      if (revision === previewRevision) $("preview-status").textContent = String(error);
+    } finally {
+      previewBusy = false;
+    }
+  };
+  renderTimer = setTimeout(render, 350);
 }
 
-new ResizeObserver(([entry]) => {
-  $("preview-screen").style.transform = `scale(${entry.contentRect.width / 800})`;
-}).observe($("preview-frame"));
 new ResizeObserver(fitGrid).observe($("edit-frame"));
 
 async function renderGrid() {
@@ -518,8 +542,6 @@ async function renderGrid() {
         img.alt = key.label;
         imageUrl(key.image).then((url) => {
           img.src = url;
-          const preview = $("preview-grid").querySelector(`[data-slot="${slot}"] img`);
-          if (img.isConnected && preview) preview.src = url;
         }).catch(() => {});
         box.append(img);
         if (key.show_label) cap.textContent = key.label;
@@ -558,7 +580,7 @@ async function renderGrid() {
     } else {
       box.textContent = "+";
       box.setAttribute("aria-label", "버튼 추가");
-      box.onclick = () => addKey(slot);
+      box.onclick = () => selectedWidget ? placeWidget(selectedWidget, slot) : addKey(slot);
     }
     box.ondragover = (e) => {
       e.preventDefault();
@@ -581,7 +603,7 @@ async function renderGrid() {
     cells.push(cell);
   }
   grid.replaceChildren(...cells);
-  renderDevicePreview(p, cells);
+  renderDevicePreview(p);
 }
 
 function addKey(slot, footprint = {}) {
@@ -1163,6 +1185,7 @@ $("save").onclick = async () => {
     for (const s of needed) hubImages.add(s);
     dirty = false;
     say("저장했어요");
+    renderDevicePreview(page());
   } catch (e) {
     $("save").disabled = false;
     say(String(e), true);

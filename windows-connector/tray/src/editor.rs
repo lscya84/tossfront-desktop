@@ -24,6 +24,7 @@ pub fn open(app: &AppHandle) {
         .title("덱 편집 · 토스 커넥터")
         .inner_size(crate::WIN_W, crate::WIN_H)
         .min_inner_size(960.0, 640.0)
+        .drag_and_drop(false)
         .center()
         .build();
     if let Err(e) = built {
@@ -253,4 +254,12 @@ pub fn validate_deck_backup(layout: DeckLayout, state: State<'_, AppState>) -> R
         return Err("2호기 수신기를 업데이트해 주세요".into());
     }
     Ok(())
+}
+
+#[tauri::command]
+pub async fn render_deck_preview(page: toss_proto::deck::DeckPage, state: State<'_, AppState>) -> Result<String, String> {
+    match state.agent.request(HubRequest::RenderPreview { page }).await.map_err(|e| e.to_string())? {
+        HubReply::Preview { png } => Ok(png),
+        _ => Err("2호기가 QML 미리보기를 지원하지 않습니다".into()),
+    }
 }

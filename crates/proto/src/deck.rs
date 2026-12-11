@@ -330,6 +330,9 @@ pub enum HubRequest {
         version: String,
     },
     UpdateStatus,
+    RenderPreview {
+        page: DeckPage,
+    },
     GetDeck,
     /// 다시 편집할 때 원본 이미지 받기 / Fetch an image for re-editing.
     GetImage {
@@ -356,6 +359,9 @@ pub enum HubRequest {
 #[serde(tag = "reply", rename_all = "snake_case")]
 pub enum HubReply {
     Ok,
+    Preview {
+        png: String,
+    },
     UpdateStatus {
         version: String,
         ready: bool,

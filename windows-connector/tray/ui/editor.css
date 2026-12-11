@@ -183,3 +183,16 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--primary) inset; }
 .edit-frame .widget-symbol { font-size: calc(30px * var(--frame-scale)); }
 
 #widgets .widget-size { color: var(--sub); font-size: 10px; font-weight: 500; }
+
+/* Make editing targets usable even when the receiver layout uses dense rows. */
+.stage { background: #fff; }
+.preview-frame { background: var(--bg); }
+.edit-frame { overflow: auto; background: #fff; }
+.edit-frame .cap { height: 13px; min-height: 0; flex: 0 0 13px; }
+.edit-frame .slot { border-radius: 8px; }
+.edit-frame .slot:not(.key) { background: var(--bg); border-color: #d0d5dc; color: #6b7684; font-size: 18px; }
+.edit-frame .slot:not(.key):hover, .edit-frame .slot.over { background: var(--primary-soft); border-color: var(--primary); color: var(--primary-deep); }
+#widgets button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); }
+
+#preview-image { width: 100%; height: 100%; object-fit: contain; display: block; }
+#preview-status { position: absolute; inset: 0; display: grid; place-content: center; padding: 12px; }

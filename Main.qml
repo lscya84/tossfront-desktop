@@ -3,7 +3,7 @@ import QtQuick.Window
 Window {
     id: root
     title: "Toss Debian Launcher"
-    width: 800; height: 1280; visible: true; visibility: Window.FullScreen
+    width: 800; height: 1280; visible: true; visibility: previewMode ? Window.Windowed : Window.FullScreen
     color: "#111216"
     Rectangle {
         anchors.fill: parent
@@ -12,6 +12,8 @@ Window {
         color: "#f2f4f6"
         antialiasing: true
     }
+    property bool previewMode: false
+    property var previewDeckPage: null
     property date clock: new Date()
     Timer { interval: 1000; repeat: true; running: true; onTriggered: root.clock = new Date() }
     property var hub: ({connected: [], items: []})
@@ -124,7 +126,7 @@ Window {
         req.setRequestHeader("X-Toss-Launcher", "hub-ui")
         req.send(body ? JSON.stringify(body) : "")
     }
-    Timer { interval: 1000; repeat: true; running: true; triggeredOnStart: true; onTriggered: root.hubCall("/state") }
+    Timer { interval: 1000; repeat: true; running: true; triggeredOnStart: true; onTriggered: if (!root.previewMode) root.hubCall("/state") }
     property string page: ""
     readonly property real deckGap: 24
     property int homePage: 0
@@ -152,7 +154,7 @@ Window {
         if (!exe || !hubLayout || !hubLayout.pages) return null
         return hubLayout.pages.find(p => p.program && p.program.toLowerCase() === exe.toLowerCase()) || null
     }
-    readonly property var hubDeckPage: appDeckPage || hubPage("deck")
+    readonly property var hubDeckPage: previewDeckPage || appDeckPage || hubPage("deck")
     readonly property var manualPages: hubLayout && hubLayout.pages ? hubLayout.pages.filter(p => !p.program && p.id.startsWith("page-")) : []
     readonly property var screenNames: ["스트림덱", "스마트홈"].concat(manualPages.map(p => p.name))
     onScreenNamesChanged: if (homePage >= screenNames.length) homePage = 0
@@ -224,6 +226,29 @@ Window {
     property int saverDelayMs: 60000
     property bool saver: false
     property int clockSlot: 4
+    onSaverChanged: if (saver) clockSlot = 4
+    function weatherIcon(state) {
+        const icons = {sunny:"☀", cloudy:"☁", partlycloudy:"⛅", rainy:"☂", pouring:"☂", snowy:"❄", "snowy-rainy":"❄", lightning:"ϟ", "lightning-rainy":"ϟ", "clear-night":"☾", fog:"≋", windy:"≋", "windy-variant":"≋"}
+        return icons[state] || "◇"
+    }
+    function weatherName(state) {
+        const names = {sunny:"맑음", cloudy:"흐림", rainy:"비", snowy:"눈", partlycloudy:"구름 조금", "clear-night":"맑은 밤", fog:"안개", pouring:"폭우", lightning:"번개", "lightning-rainy":"천둥번개와 비", "snowy-rainy":"진눈깨비", windy:"바람", "windy-variant":"강한 바람", hail:"우박", exceptional:"특이 기상"}
+        return names[state] || state
+    }
+    readonly property string saverWeather: {
+        if (!hub.ha || !hub.ha.ok || !hub.ha.states || !hubLayout || !hubLayout.pages) return ""
+        const pages = hubLayout.pages
+        for (const page of pages) {
+            for (const key of page.keys) {
+                if (!key.action || key.action.type !== "weather") continue
+                const current = hub.ha.states[key.action.entity_id]
+                if (!current || !current.state || ["unknown","unavailable"].includes(current.state)) continue
+                const temp = typeof current.temperature === "number" && current.unit ? " · " + Math.round(current.temperature) + current.unit : ""
+                return weatherIcon(current.state) + "  " + weatherName(current.state) + temp
+            }
+        }
+        return ""
+    }
     readonly property bool pcConnected: hubReady && hub.connected.length > 0
     Item {
         anchors.fill: parent
@@ -237,14 +262,13 @@ Window {
     Timer {
         id: idleDelay
         interval: root.saverDelayMs
-        running: !root.saver && !activity.active
-        onTriggered: root.saver = true
+        running: !root.previewMode && !root.pcConnected && !root.saver && !activity.active
+        onTriggered: if (!root.pcConnected) root.saver = true
     }
     onPcConnectedChanged: {
         if (pcConnected) {
             pcOfflineSwitch.stop()
             root.saver = false
-            if (!activity.active) idleDelay.restart()
         } else {
             pcOfflineSwitch.restart()
         }
@@ -252,7 +276,7 @@ Window {
     Timer {
         id: pcOfflineSwitch
         interval: 3000
-        running: true
+        running: !root.previewMode
         onTriggered: if (!root.pcConnected) {
             root.homePage = 1
             if (root.page === "") {
@@ -353,8 +377,7 @@ Window {
             if (key.action.metric === "clock") return "◷"
             if (key.action.metric === "date") return "▦"
             if (key.action.type !== "weather") return ""
-            const icons = {sunny:"☀", cloudy:"☁", partlycloudy:"⛅", rainy:"☂", pouring:"☂", snowy:"❄", "snowy-rainy":"❄", lightning:"ϟ", "lightning-rainy":"ϟ", "clear-night":"☾", fog:"≋", windy:"≋", "windy-variant":"≋"}
-            return root.hub.ha && root.hub.ha.ok && haState ? (icons[haState.state] || "◇") : "◇"
+            return root.hub.ha && root.hub.ha.ok && haState ? root.weatherIcon(haState.state) : "◇"
         }
         readonly property bool hasTrend: isSensor && expanded && key.action.type === "metric" && ["cpu","gpu","ram","fps"].includes(key.action.metric)
         readonly property string sensorValue: {
@@ -368,8 +391,7 @@ Window {
             }
             if (!(root.hub.ha && root.hub.ha.ok && haState) || ["unknown", "unavailable", ""].includes(haState.state)) return "—"
             if (key.action.type === "weather") {
-                const names = {sunny:"맑음", cloudy:"흐림", rainy:"비", snowy:"눈", partlycloudy:"구름 조금", "clear-night":"맑은 밤", fog:"안개", pouring:"폭우", lightning:"번개"}
-                const condition = names[haState.state] || haState.state
+                const condition = root.weatherName(haState.state)
                 const temperature = haState.temperature == null || !haState.unit ? "" : haState.temperature + " " + haState.unit
                 return expanded && temperature ? condition + " · " + temperature : condition
             }
@@ -1026,15 +1048,46 @@ Window {
     }
     Rectangle {
         anchors.fill: parent; z: 21; visible: root.saver; color: "#000000"
-        Label {
-            x: 48 + (root.clockSlot % 3) * (parent.width - width - 96) / 2
-            y: 70 + Math.floor(root.clockSlot / 3) * (parent.height - height - 140) / 2
-            text: Qt.formatTime(root.clock, "hh:mm"); font.pixelSize: 78; color: "#8b95a1"
+        Column {
+            id: saverContent
+            width: Math.min(parent.width - 64, 480)
+            spacing: 8
+            x: 32 + (root.clockSlot % 3) * (parent.width - width - 64) / 2
+            y: 72 + Math.floor(root.clockSlot / 3) * (parent.height - height - 144) / 2
+            Behavior on x { enabled: root.saver; NumberAnimation { duration: 650; easing.type: Easing.InOutCubic } }
+            Behavior on y { enabled: root.saver; NumberAnimation { duration: 650; easing.type: Easing.InOutCubic } }
+            Label {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: Qt.formatTime(root.clock, "HH:mm")
+                font.pixelSize: Math.min(116, width / 4)
+                font.family: "Noto Sans CJK KR"
+                font.weight: Font.DemiBold
+                font.letterSpacing: -2
+                color: "#f2f4f6"
+            }
+            Label {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                text: root.clock.toLocaleDateString(Qt.locale("ko_KR"), "M월 d일 dddd")
+                font.family: "Noto Sans CJK KR"
+                font.pixelSize: 30
+                color: "#d1d6de"
+            }
+            Label {
+                width: parent.width
+                horizontalAlignment: Text.AlignHCenter
+                visible: text.length > 0
+                text: root.saverWeather
+                font.family: "Noto Sans CJK KR"
+                font.pixelSize: 24
+                color: "#b0b8c1"
+            }
         }
         TapHandler {
             acceptedButtons: Qt.AllButtons
             gesturePolicy: TapHandler.ReleaseWithinBounds
-            onPressedChanged: if (!pressed) root.saver = false
+            onTapped: root.saver = false
         }
     }
 }

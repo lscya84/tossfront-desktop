@@ -5,6 +5,8 @@ pub mod ha;
 pub mod local;
 pub mod update;
 
+mod preview;
+
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
@@ -620,6 +622,7 @@ fn handle_request(shared: &Shared, req: HubRequest) -> HubReply {
     match req {
         HubRequest::UpdateApply { .. } => HubReply::Error { message: "invalid update request".into() },
         HubRequest::UpdateStatus => update::status(&shared.dir),
+        HubRequest::RenderPreview { page } => preview::render(page).unwrap_or_else(err),
         HubRequest::GetDeck => HubReply::Deck { layout: shared.deck.lock().unwrap().clone(), images: shared.store.images() },
         HubRequest::GetImage { sha } => match shared.store.read_image(&sha) {
             Some(bytes) => {
