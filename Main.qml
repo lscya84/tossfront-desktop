@@ -418,24 +418,29 @@ Window {
             Accessible.ignored: !hk.key
             Accessible.name: hk.key ? hk.key.label : ""
             Accessible.onPressAction: if (hk.key) root.pressHubKey(hk.pageId, hk.key)
-            AnimatedImage {
-                id: weatherFilm
+            Item {
                 anchors.fill: parent
-                readonly property string condition: root.hub.ha && root.hub.ha.ok && hk.haState ? hk.haState.state : ""
-                source: {
-                    if (!hk.isWeather) return ""
-                    if (condition === "sunny") return "sunny.gif"
-                    if (["cloudy", "partlycloudy", "fog"].includes(condition)) return "cloudy.gif"
-                    if (["rainy", "pouring", "lightning-rainy", "lightning"].includes(condition)) return "rain.gif"
-                    if (["snowy", "snowy-rainy", "hail"].includes(condition)) return "snow.gif"
-                    return ""
-                }
-                visible: status === AnimatedImage.Ready
-                playing: visible && hk.visible && !root.saver
-                asynchronous: true
-                cache: false
-                fillMode: Image.PreserveAspectCrop
                 clip: true
+                // Crop slightly past the visible edge so scaled GIF frames cannot leave a seam.
+                AnimatedImage {
+                    id: weatherFilm
+                    anchors.fill: parent
+                    anchors.margins: -2
+                    readonly property string condition: root.hub.ha && root.hub.ha.ok && hk.haState ? hk.haState.state : ""
+                    source: {
+                        if (!hk.isWeather) return ""
+                        if (condition === "sunny") return "sunny.gif"
+                        if (["cloudy", "partlycloudy", "fog"].includes(condition)) return "cloudy.gif"
+                        if (["rainy", "pouring", "lightning-rainy", "lightning"].includes(condition)) return "rain.gif"
+                        if (["snowy", "snowy-rainy", "hail"].includes(condition)) return "snow.gif"
+                        return ""
+                    }
+                    visible: status === AnimatedImage.Ready
+                    playing: visible && hk.visible && !root.saver
+                    asynchronous: true
+                    cache: false
+                    fillMode: Image.PreserveAspectCrop
+                }
             }
             Rectangle {
                 anchors.fill: parent
