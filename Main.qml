@@ -71,16 +71,7 @@ Window {
     Timer { id: volumeNoticeTimer; interval: 3000; onTriggered: root.volumeNotice = "" }
     property bool hubReady: false
     property bool updateApplying: false
-    Text {
-        anchors.horizontalCenter: parent.horizontalCenter
-        anchors.top: parent.top
-        z: 1000
-        color: "white"
-        style: Text.Outline
-        styleColor: "black"
-        text: root.updateApplying ? "업데이트 적용 중" : (root.hub.update_notice || "")
-        visible: text.length > 0
-    }
+    readonly property string footerNotice: volumeNotice || (updateApplying ? "업데이트 적용 중" : hub.update_notice || "")
     property double pairUntil: 0
     property bool pairing: Date.now() < pairUntil && clock.getTime() < pairUntil
     function hubCall(path, body) {
@@ -687,7 +678,7 @@ Window {
                     visible: root.useHubDeck
                     width: parent.width
                     page: root.hubDeckPage
-                    maxHeight: 3 * deckGridSection.tileSide + 2 * deckGridSection.tileGap
+                    maxHeight: homeGrid.maxHeight
                 }
                 Label {
                     id: deckHint
@@ -846,10 +837,10 @@ Window {
             width: Math.min(parent.width, noticeText.implicitWidth + 48)
             height: 54; radius: 18
             color: "#191f28"
-            visible: root.volumeNotice !== ""
+            visible: root.footerNotice !== ""
             Accessible.role: Accessible.StaticText
-            Accessible.name: root.volumeNotice
-            Label { id: noticeText; anchors.centerIn: parent; text: root.volumeNotice; color: "white"; font.pixelSize: 22 }
+            Accessible.name: root.footerNotice
+            Label { id: noticeText; anchors.centerIn: parent; text: root.footerNotice; color: "white"; font.pixelSize: 22 }
         }
         Rectangle {
             id: muteKey

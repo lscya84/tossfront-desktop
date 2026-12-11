@@ -36,6 +36,7 @@ trap cleanup EXIT
 trap 'exit 0' INT TERM
 trap 'restart=1' HUP
 
+retries=0
 while :; do
     restart=0
     rm -f "$config/update.ready"
@@ -99,8 +100,29 @@ while :; do
         rm -f "$config/update.pending"
     fi
     while [ "$restart" -eq 0 ]; do
-        kill -0 "$hub_pid" "$adapter_pid" "$qml_pid" || exit 1
+        failed=0
+        for role in hub adapter qml; do
+            case "$role" in
+                hub) child=$hub_pid ;;
+                adapter) child=$adapter_pid ;;
+                qml) child=$qml_pid ;;
+            esac
+            if ! kill -0 "$child" 2>/dev/null; then
+                code=0
+                wait "$child" || code=$?
+                printf '%s %s exited (status=%s)\n' "$(date -Is)" "$role" "$code" >>"$state/child-exits.log"
+                failed=1
+            fi
+        done
+        [ "$failed" -eq 0 ] || break
         sleep 1
     done
     stop_group
+    if [ "$restart" -eq 0 ]; then
+        retries=$((retries + 1))
+        [ "$retries" -le 2 ] || exit 1
+        sleep 2
+    else
+        retries=0
+    fi
 done
