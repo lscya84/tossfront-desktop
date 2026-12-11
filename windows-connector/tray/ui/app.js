@@ -59,22 +59,27 @@ function renderStatus(s) {
   $("unpair").hidden = s.state === "unpaired";
 }
 
+let updating = false;
 function renderUpdate(version) {
-  const b = $("update");
-  b.hidden = !version;
-  b.disabled = false;
-  if (version) b.textContent = `새 버전 ${version} · 업데이트`;
+  if (!updating) $("update").textContent = version ? `업데이트 확인 · ${version}` : "업데이트 확인";
 }
 
 async function installUpdate() {
+  if (updating) return;
   const b = $("update");
+  updating = true;
   b.disabled = true;
-  b.textContent = "받는 중…";
+  $("update-result").textContent = "";
+  b.textContent = "확인 및 설치 준비 중…";
   try {
-    await invoke("update_install");
-  } catch (e) {
+    const started = await invoke("update_check");
+    b.textContent = started ? "설치 시작…" : "최신 버전이에요";
+  } catch (error) {
+    b.textContent = "업데이트 다시 확인";
+    $("update-result").textContent = String(error);
+  } finally {
+    updating = false;
     b.disabled = false;
-    b.textContent = `실패 · 다시 시도`;
   }
 }
 
@@ -167,18 +172,6 @@ $("pair-yes").onclick = () => invoke("pair_confirm", { accept: true });
 $("pair-no").onclick = () => invoke("pair_confirm", { accept: false });
 $("pair-done").onclick = () => go("home");
 $("update").onclick = installUpdate;
-$("version").onclick = async () => {
-  const b = $("version");
-  b.textContent = "확인 중…";
-  try {
-    const v = await invoke("update_check");
-    if (view) view.update = v;
-    renderUpdate(v);
-    b.textContent = v ? `v${view.version} · 새 버전 ${v}` : `v${view.version} · 최신 버전`;
-  } catch (e) {
-    b.textContent = `v${view.version} · 확인 실패`;
-  }
-};
 listen("update_available", ({ payload }) => {
   if (view) view.update = payload;
   renderUpdate(payload);

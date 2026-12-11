@@ -20,6 +20,7 @@ lock = threading.Lock()
 volumes = {}
 power = {}
 metric_history = {}
+peer_versions = {}
 updater = {"current": None, "latest": None, "status": "idle"}
 
 def wire():
@@ -41,7 +42,7 @@ def watch():
                     kind = event.get("event")
                     with lock:
                         if kind == "peer_version":
-                            state["update_notice"] = "수신기 또는 PC 커넥터 업데이트가 필요해요"
+                            peer_versions[event["fingerprint"]] = event["version"]
                         if kind == "pair_code":
                             state["candidate"] = {k:event.get(k) for k in ("name","code")}
                         elif kind == "update_available":
@@ -75,6 +76,7 @@ def watch():
                                             "foreground": foreground if isinstance(foreground, str) else None})
                             del samples[:-30]
                         elif kind == "disconnected":
+                            peer_versions.pop(event.get("fingerprint"), None)
                             volumes.pop(event.get("fingerprint"), None)
                             power.pop(event.get("fingerprint"), None)
                             metric_history.pop(event.get("fingerprint"), None)
@@ -89,6 +91,7 @@ def watch():
             volumes.clear()
             power.clear()
             metric_history.clear()
+            peer_versions.clear()
         time.sleep(1)
 
 def request(msg, expected, timeout=2):
@@ -294,6 +297,7 @@ class Handler(BaseHTTPRequestHandler):
                 value.update(state)
                 value["update"] = {k: updater[k] for k in ("current", "latest", "status")}
                 devices = value.get("connected", [])
+                value["update_notice"] = "수신기 또는 PC 커넥터 업데이트가 필요해요" if any(peer_versions.get(peer) not in (None, updater["current"]) for peer in devices) else ""
                 value["volume"] = volumes.get(devices[0]) if len(devices) == 1 else None
                 value["shutdown_at"] = power.get(devices[0]) if len(devices) == 1 else None
                 value["metrics"] = list(metric_history.get(devices[0], ())) if len(devices) == 1 else []

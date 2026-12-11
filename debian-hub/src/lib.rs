@@ -90,6 +90,7 @@ pub enum Event {
     },
     /// GitHub에 새 수신기 버전이 있음 / A newer hub release exists on GitHub.
     PeerVersion {
+        fingerprint: String,
         version: String,
     },
     UpdateAvailable {
@@ -143,6 +144,7 @@ struct PendingPair {
 
 #[derive(Default)]
 struct LastState {
+    version: Option<Event>,
     media: Option<Event>,
     volume: Option<Event>,
     power: Option<Event>,
@@ -336,6 +338,7 @@ impl Hub {
         for (fp, name) in connected {
             out.push(Event::Connected { name, fingerprint: fp.clone() });
             if let Some(l) = last.get(&fp) {
+                out.extend(l.version.iter().cloned());
                 out.extend(l.media.iter().cloned());
                 out.extend(l.volume.iter().cloned());
                 out.extend(l.power.iter().cloned());
@@ -528,14 +531,14 @@ async fn session(shared: Arc<Shared>, mut tx: Tx, mut rx: Rx, fp: String, name: 
         },
     )
     .await?;
-    if version != update::CURRENT {
-        let _ = shared.events.send(Event::PeerVersion { version });
-    }
     wire::send(&mut tx, &Down::Activity { active: shared.active.load(Ordering::Relaxed) }).await?;
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Down>();
     // 같은 PC가 다시 붙으면 이전 연결을 대체 / A reconnect replaces the previous session.
     shared.connectors.lock().unwrap().insert(fp.clone(), (name.clone(), out_tx.clone()));
     let _ = shared.events.send(Event::Connected { name: name.clone(), fingerprint: fp.clone() });
+    let peer_version = Event::PeerVersion { fingerprint: fp.clone(), version };
+    shared.last.lock().unwrap().entry(fp.clone()).or_default().version = Some(peer_version.clone());
+    let _ = shared.events.send(peer_version);
     tracing::info!("PC 연결 / connected: {name}");
 
     let result = pump(&Hub { shared: shared.clone(), local_addr }, &mut tx, &mut rx, &fp, &out_tx, &mut out_rx).await;
@@ -545,9 +548,9 @@ async fn session(shared: Arc<Shared>, mut tx: Tx, mut rx: Rx, fp: String, name: 
         if map.get(&fp).map(|(_, t)| t.same_channel(&out_tx)).unwrap_or(false) {
             map.remove(&fp);
             shared.last.lock().unwrap().remove(&fp);
+            let _ = shared.events.send(Event::Disconnected { name, fingerprint: fp });
         }
     }
-    let _ = shared.events.send(Event::Disconnected { name, fingerprint: fp });
     result
 }
 
@@ -585,7 +588,6 @@ async fn pump(
                     Some(Up::Result { id, ok, error }) => { let _ = shared.events.send(Event::Result { fingerprint, id, ok, error }); }
                     Some(Up::Ping { t }) => wire::send(tx, &Down::Pong { t }).await?,
                     Some(Up::Request { id, req: HubRequest::UpdateApply { version } }) => {
-                        let _ = shared.events.send(Event::PeerVersion { version: version.clone() });
                         let h = hub.clone();
                         let reply_tx = out_tx.clone();
                         tokio::spawn(async move {

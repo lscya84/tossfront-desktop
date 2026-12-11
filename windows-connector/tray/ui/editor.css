@@ -196,3 +196,9 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--primary) inset; }
 
 #preview-image { width: 100%; height: 100%; object-fit: contain; display: block; }
 #preview-status { position: absolute; inset: 0; display: grid; place-content: center; padding: 12px; }
+
+#ha-catalog-search { width: 100%; margin-bottom: 8px; min-height: 44px; }
+#ha-catalog-status { color: var(--sub); margin-bottom: 12px; }
+#ha-catalog-items button { display: grid; gap: 6px; min-width: 0; min-height: 66px; padding: 6px; border: 1px solid var(--line); cursor: grab; }
+#ha-catalog-items button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); }
+#ha-catalog-items strong { overflow-wrap: anywhere; font-size: 12px; }

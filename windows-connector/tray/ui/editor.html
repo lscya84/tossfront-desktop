@@ -55,7 +55,7 @@
           <button id="page-up" aria-label="앞으로">↑</button><button id="page-down" aria-label="뒤로">↓</button>
         </div>
       </div>
-      <div class="card fields">
+      <div class="card fields" id="app-profile-card" hidden>
         <div class="row">
           <label for="profiles">앱 프로필</label>
           <select id="profiles" aria-label="앱 프로필"></select>
@@ -100,6 +100,11 @@
       <section id="pick">
         <h2>위젯 목록</h2>
         <p>카드를 끌어 놓거나, 선택한 뒤 빈 칸을 누르세요.</p>
+        <section id="ha-catalog" hidden>
+          <input id="ha-catalog-search" type="search" placeholder="거실, 온도, 조명 검색" aria-label="Home Assistant 기기 검색">
+          <p id="ha-catalog-status" role="status"></p>
+          <div id="ha-catalog-items"></div>
+        </section>
         <div id="widgets" aria-label="끌어서 추가할 위젯">
           <section class="widget-group">
             <h3>PC 성능</h3>

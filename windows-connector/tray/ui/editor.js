@@ -112,12 +112,30 @@ async function load() {
 }
 
 // ---------- 그리드 / grid ----------
+const smartHomeActions = new Set(["none", "ha", "sensor", "weather", "clock", "date"]);
+const canAddAction = (kind) => pageId !== "home" || smartHomeActions.has(kind);
+
+function renderWidgetCatalog() {
+  selectedWidget = null;
+  for (const group of $("widgets").querySelectorAll(".widget-group")) {
+    const buttons = [...group.querySelectorAll("[data-widget]")];
+    for (const button of buttons) {
+      button.hidden = !canAddAction(button.dataset.widget);
+      button.setAttribute("aria-pressed", "false");
+    }
+    group.hidden = buttons.every((button) => button.hidden);
+  }
+}
+
 function renderAll() {
   for (const b of $("tabs").children) b.classList.toggle("on", b.dataset.page === pageId);
   $("ha").hidden = pageId !== "home";
   const p = page();
   renderProfiles();
+  $("app-profile-card").hidden = p.id !== "deck" && p.program === undefined;
   renderManualPages();
+  renderWidgetCatalog();
+  renderHaCatalog();
   $("profile-fields").hidden = p.program === undefined;
   $("profile-program").textContent = p.program || "";
   $("act-hotkey").disabled = p.program === undefined;
@@ -179,6 +197,7 @@ function renderProfiles() {
 
 function choosePage(id) {
   pageId = id;
+  selectedEntity = null;
   selectKey(null);
   renderAll();
 }
@@ -334,10 +353,83 @@ function widgetGraphic(kind, state, sample = false) {
   return icon;
 }
 let selectedWidget = null;
+let selectedEntity = null;
+let haCatalogStatus = "Home Assistant를 연결하면 기기가 표시됩니다.";
+const homeDomains = [
+  ["조명·스위치", ["light", "switch", "input_boolean"]],
+  ["냉난방·환기", ["climate", "fan", "humidifier"]],
+  ["커튼·청소", ["cover", "vacuum"]],
+  ["센서·날씨", ["sensor", "weather"]],
+  ["장면·스크립트", ["scene", "script"]],
+];
+function renderHaCatalog() {
+  const home = pageId === "home";
+  $("ha-catalog").hidden = !home;
+  $("widgets").hidden = home;
+  if (!home) return;
+  const terms = $("ha-catalog-search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const list = $("ha-catalog-items");
+  list.replaceChildren();
+  let count = 0;
+  for (const [name, domains] of homeDomains) {
+    const matches = entities.filter((e) => domains.includes(e.domain) && terms.every((term) => `${e.name} ${e.entity_id} ${name}`.toLowerCase().includes(term)));
+    if (!matches.length) continue;
+    count += matches.length;
+    const group = document.createElement("section");
+    group.className = "widget-group";
+    const heading = document.createElement("h3");
+    heading.textContent = name;
+    const options = document.createElement("div");
+    options.className = "widget-options";
+    for (const entity of matches) {
+      const card = document.createElement("button");
+      card.type = "button";
+      card.draggable = true;
+      card.dataset.entity = entity.entity_id;
+      card.setAttribute("aria-pressed", String(selectedEntity === entity.entity_id));
+      const title = document.createElement("strong");
+      title.textContent = entity.name;
+      const value = document.createElement("span");
+      value.className = "widget-thumbnail";
+      const graphic = widgetGraphic(entity.domain, entity.state);
+      if (graphic) value.append(graphic);
+      value.append(document.createTextNode(entityValue(entity)));
+      card.append(value, title);
+      card.onclick = () => {
+        selectedEntity = selectedEntity === entity.entity_id ? null : entity.entity_id;
+        list.querySelectorAll("[data-entity]").forEach((item) => item.setAttribute("aria-pressed", String(item.dataset.entity === selectedEntity)));
+        say(selectedEntity ? "배치할 빈 칸을 눌러 주세요" : "");
+      };
+      card.ondragstart = (event) => event.dataTransfer.setData("application/x-toss-entity", entity.entity_id);
+      options.append(card);
+    }
+    group.append(heading, options);
+    list.append(group);
+  }
+  $("ha-catalog-status").textContent = count ? `${count}개 · 불러온 시점의 상태` : entities.length ? "표시할 기기가 없습니다." : haCatalogStatus;
+}
+$("ha-catalog-search").oninput = renderHaCatalog;
+
+function placeEntity(id, slot) {
+  const entity = entities.find((e) => e.entity_id === id && homeDomains.some(([, domains]) => domains.includes(e.domain)));
+  if (!entity || pageId !== "home") return;
+  const kind = ["weather", "sensor"].includes(entity.domain) ? entity.domain : "ha";
+  selectedEntity = null;
+  if (!placeWidget(kind, slot)) return;
+  const key = sel();
+  key.label = entity.name;
+  key.action = kind === "ha"
+    ? {type:"ha", domain:entity.domain, service:SERVICES[entity.domain][0][0], entity_id:entity.entity_id}
+    : {type:kind, entity_id:entity.entity_id};
+  markDirty();
+  selectKey(key.id);
+  renderHaCatalog();
+}
+
 const preferredWidgetWidths = { weather: 2, system: 4 };
 
 function placeWidget(kind, slot) {
-  if (!kind || !layout) return;
+  if (!kind || !layout || !canAddAction(kind)) return;
   if (["sensor", "weather"].includes(kind) && !entities.some((entity) => entity.domain === kind)) return say("Home Assistant를 연결하고 기기 목록을 불러와 주세요", true);
   if (kind === "ha" && !entities.some((entity) => Object.hasOwn(SERVICES, entity.domain))) return say("Home Assistant를 연결하고 기기 목록을 불러와 주세요", true);
   selectedWidget = null;
@@ -351,7 +443,7 @@ function placeWidget(kind, slot) {
     addKey(slot, footprint);
     setAction(kind);
     if (width < preferred && !needsHubUpdate()) say(`공간에 맞춰 ${width}×1로 놓았어요 (권장 ${preferred}×1)`);
-    return;
+    return true;
   }
   say("빈 칸에 위젯을 놓아 주세요", true);
 }
@@ -580,7 +672,7 @@ async function renderGrid() {
     } else {
       box.textContent = "+";
       box.setAttribute("aria-label", "버튼 추가");
-      box.onclick = () => selectedWidget ? placeWidget(selectedWidget, slot) : addKey(slot);
+      box.onclick = () => selectedEntity && pageId === "home" ? placeEntity(selectedEntity, slot) : selectedWidget ? placeWidget(selectedWidget, slot) : addKey(slot);
     }
     box.ondragover = (e) => {
       e.preventDefault();
@@ -590,6 +682,11 @@ async function renderGrid() {
     box.ondrop = (e) => {
       e.preventDefault();
       box.classList.remove("over");
+      const entity = e.dataTransfer.getData("application/x-toss-entity");
+      if (entity) {
+        if (key) return say("빈 칸에 기기를 놓아 주세요", true);
+        return placeEntity(entity, slot);
+      }
       const widget = e.dataTransfer.getData("application/x-toss-widget");
       if (widget) {
         if (key) return say("빈 칸에 위젯을 놓아 주세요", true);
@@ -657,6 +754,8 @@ async function selectKey(id) {
   edit = null;
   if (layout) renderGrid();
   if (!key) return;
+  $("widget-width").max = page().columns - key.slot % page().columns;
+  $("widget-height").max = page().rows - Math.floor(key.slot / page().columns);
   $("widget-width").value = key.width || 1;
   $("widget-height").value = key.height || 1;
   $("label").value = key.label;
@@ -716,6 +815,9 @@ function actionKind(a) {
 function renderAction() {
   const key = sel();
   const kind = actionKind(key.action);
+  for (const option of $("act").options) {
+    option.hidden = !canAddAction(option.value) && option.value !== kind;
+  }
   $("act").value = kind;
   $("appearance").hidden = readOnly(key.action);
   for (const f of ["run", "media", "volume", "ha", "hotkey"]) $("f-" + f).hidden = kind !== f && !(f === "ha" && ["sensor", "weather"].includes(kind));
@@ -732,6 +834,7 @@ function renderAction() {
 
 function setAction(kind) {
   const key = sel();
+  if (!canAddAction(kind)) { renderAction(); return; }
   const pc = (action) => ({ type: "pc", action });
   const sensor = entities.find((e) => e.domain === kind);
   const control = entities.find((e) => SERVICES[e.domain]);
@@ -1211,13 +1314,16 @@ function haState(reply) {
 
 async function loadHa() {
   try {
+    entities = [];
     if (haState(await invoke("ha_status"))) {
       entities = await invoke("ha_entities");
       if (layout) renderGrid();
     }
   } catch (e) {
     $("ha-state").textContent = String(e).split(" / ")[0];
+    haCatalogStatus = "HA 기기 목록을 불러오지 못했습니다. 연결을 확인해 주세요.";
   }
+  renderHaCatalog();
   if (sel()) renderAction();
 }
 
@@ -1227,12 +1333,15 @@ $("ha-save").onclick = async () => {
   try {
     const reply = await invoke("ha_config", { url: $("ha-url").value, token: $("ha-token").value || null });
     $("ha-token").value = "";
+    entities = [];
     if (haState(reply)) entities = await invoke("ha_entities");
     if (sel()) renderAction();
   } catch (e) {
     $("ha-state").textContent = String(e).split(" / ")[0];
+    haCatalogStatus = "HA 기기 목록을 불러오지 못했습니다. 연결을 확인해 주세요.";
     $("ha-state").className = "ha-state bad";
   }
+  renderHaCatalog();
 };
 
 // ---------- 연결 상태 / link ----------

@@ -147,15 +147,18 @@ fn set_commands(state: State<'_, AppState>, commands: Vec<CommandEntry>) -> Resu
     Ok(())
 }
 
-/// 지금 확인. 새 버전 번호를 돌려준다 / Check now; returns the newer version, if any.
 #[tauri::command]
-async fn update_check(app: AppHandle) -> Result<Option<String>, String> {
-    check_update(&app, false).await.map_err(|e| e.to_string())
+async fn update_check(app: AppHandle) -> Result<bool, String> {
+    check_and_install(&app).await.map_err(|e| e.to_string())
 }
 
-#[tauri::command]
-async fn update_install(app: AppHandle) -> Result<(), String> {
-    install_update(&app).await.map_err(|e| e.to_string())
+async fn check_and_install(app: &AppHandle) -> anyhow::Result<bool> {
+    static LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+    let _guard = LOCK.try_lock().map_err(|_| anyhow::anyhow!("이미 업데이트 중이에요"))?;
+    let Some(_) = check_update(app, false).await? else { return Ok(false) };
+    let release = app.state::<AppState>().update.lock().unwrap().clone().ok_or_else(|| anyhow::anyhow!("설치할 버전을 찾지 못했어요"))?;
+    install_update(app, release).await?;
+    Ok(true)
 }
 
 async fn check_update(app: &AppHandle, notify: bool) -> anyhow::Result<Option<String>> {
@@ -166,7 +169,7 @@ async fn check_update(app: &AppHandle, notify: bool) -> anyhow::Result<Option<St
     *state.update.lock().unwrap() = found;
     match &version {
         Some(v) => {
-            let _ = state.update_item.set_text(format!("업데이트 설치 ({v})"));
+            let _ = state.update_item.set_text(format!("업데이트 확인 ({v})"));
             if notify && previous.as_deref() != Some(v.as_str()) {
                 let _ = app.notification().builder().title("토스 커넥터").body(format!("새 버전 {v}이 있어요")).show();
             }
@@ -181,15 +184,7 @@ async fn check_update(app: &AppHandle, notify: bool) -> anyhow::Result<Option<St
 
 /// 받아서 확인 → 설치 창 실행 → 앱 종료(설치 후 다시 켜짐)
 /// Download and verify → start installer → exit (it relaunches after install).
-async fn install_update(app: &AppHandle) -> anyhow::Result<()> {
-    let rel = { app.state::<AppState>().update.lock().unwrap().clone() };
-    let rel = match rel {
-        Some(r) => r,
-        None => match tauri::async_runtime::spawn_blocking(update::check).await?? {
-            Some(r) => r,
-            None => anyhow::bail!("이미 최신 버전이에요"),
-        },
-    };
+async fn install_update(app: &AppHandle, rel: update::Release) -> anyhow::Result<()> {
     use toss_proto::deck::{HubReply, HubRequest};
     let state = app.state::<AppState>();
     let agent = &state.agent;
@@ -372,7 +367,6 @@ fn main() {
             set_commands,
             close_window,
             update_check,
-            update_install,
             editor::deck_load,
             editor::deck_processes,
             editor::deck_image,
@@ -424,19 +418,12 @@ fn main() {
                     "update" => {
                         let app = app.clone();
                         tauri::async_runtime::spawn(async move {
-                            let has = app.state::<AppState>().update.lock().unwrap().is_some();
-                            let result = if has {
-                                install_update(&app).await
-                            } else {
-                                check_update(&app, false).await.map(|v| {
-                                    if v.is_none() {
-                                        let _ = app.notification().builder().title("토스 커넥터").body("최신 버전이에요").show();
-                                    }
-                                })
+                            let message = match check_and_install(&app).await {
+                                Ok(true) => return,
+                                Ok(false) => "최신 버전이에요".into(),
+                                Err(e) => format!("업데이트 실패: {e}"),
                             };
-                            if let Err(e) = result {
-                                let _ = app.notification().builder().title("토스 커넥터").body(format!("업데이트 실패: {e}")).show();
-                            }
+                            let _ = app.notification().builder().title("토스 커넥터").body(message).show();
                         });
                     }
                     "logs" => {
