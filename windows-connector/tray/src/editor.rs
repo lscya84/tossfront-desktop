@@ -245,3 +245,12 @@ try {
         Err("실행 파일 아이콘 가져오기는 Windows에서 사용할 수 있어요".into())
     }
 }
+
+#[tauri::command]
+pub fn validate_deck_backup(layout: DeckLayout, state: State<'_, AppState>) -> Result<(), String> {
+    layout.validate()?;
+    if state.agent.status().borrow().hub_deck_schema.is_some_and(|schema| layout.version > schema) {
+        return Err("2호기 수신기를 업데이트해 주세요".into());
+    }
+    Ok(())
+}

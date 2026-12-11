@@ -101,6 +101,12 @@ impl DeckStore {
         match previous {
             Ok(bytes) => {
                 let old: DeckLayout = serde_json::from_slice(&bytes).context("기존 배치를 읽을 수 없습니다")?;
+                if old != *layout {
+                    let mut file = tempfile::NamedTempFile::new_in(&self.dir)?;
+                    std::io::Write::write_all(&mut file, &bytes)?;
+                    file.as_file().sync_all()?;
+                    file.persist(self.layout_path().with_extension("json.previous"))?;
+                }
                 if old.version != layout.version {
                     let backup = self.layout_path().with_extension(format!("json.{}", old.version));
                     if !backup.exists() {
@@ -117,11 +123,21 @@ impl DeckStore {
         let tmp = self.layout_path().with_extension("tmp");
         std::fs::write(&tmp, serde_json::to_vec_pretty(layout)?)?;
         std::fs::rename(&tmp, self.layout_path())?;
-        if self.dir.read_dir()?.filter_map(Result::ok).any(|item| item.file_name().to_string_lossy().starts_with("layout.json.")) {
-            return Ok(()); // Previous layouts may still reference their images.
+        let mut retained: std::collections::HashSet<_> = needed.into_iter().collect();
+        for entry in self.dir.read_dir()? {
+            let entry = entry?;
+            if !entry.file_name().to_string_lossy().starts_with("layout.json.") {
+                continue;
+            }
+            let Ok(backup) =
+                std::fs::read(entry.path()).and_then(|bytes| serde_json::from_slice::<DeckLayout>(&bytes).map_err(std::io::Error::other))
+            else {
+                return Ok(()); // Keep images when a backup cannot be interpreted.
+            };
+            retained.extend(backup.images());
         }
         for sha in self.images() {
-            if needed.binary_search(&sha).is_err() {
+            if !retained.contains(&sha) {
                 let _ = std::fs::remove_file(self.image_path(&sha));
             }
         }
@@ -167,8 +183,14 @@ mod tests {
         store.put_image(&sha, &data).unwrap();
         store.put_layout(&layout).unwrap();
         assert_eq!(store.load(), layout);
-        // 안 쓰는 이미지 정리 / unused images removed
+        // The previous layout retains its images.
         store.put_layout(&DeckLayout::default()).unwrap();
+        assert!(store.has_image(&sha));
+        let backup = std::fs::read(store.layout_path().with_extension("json.previous")).unwrap();
+        assert_eq!(serde_json::from_slice::<DeckLayout>(&backup).unwrap(), layout);
+        let mut next = DeckLayout::default();
+        next.pages[0].name = "next".into();
+        store.put_layout(&next).unwrap();
         assert!(store.images().is_empty());
     }
 }

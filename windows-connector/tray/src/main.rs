@@ -396,6 +396,7 @@ fn main() {
             editor::deck_processes,
             editor::deck_image,
             editor::deck_save,
+            editor::validate_deck_backup,
             editor::ha_status,
             editor::ha_config,
             editor::ha_entities,

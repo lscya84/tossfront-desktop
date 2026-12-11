@@ -157,3 +157,29 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--primary) inset; }
 .slot.key.card-border { border: 1px solid #d0d5dc; }
 .inside-caption { max-width: 100%; padding: 0 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .inside-caption.overlay { position: absolute; bottom: 4px; left: 4px; right: 4px; text-align: center; }
+
+.stage { display: grid; grid-template-columns: minmax(0, 1fr) minmax(112px, 26%); padding: 0; align-items: stretch; }
+.edit-canvas { min-width: 0; display: grid; place-items: center; overflow: auto; }
+.preview-pane { min-width: 0; padding: 10px; border-left: 1px solid var(--line); display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; }
+.preview-pane h2 { font-size: 13px; }
+.preview-pane p { color: var(--sub); text-align: center; font-size: 11px; }
+.preview-frame { isolation: isolate; overflow: hidden; position: relative; width: min(100%, 172px); aspect-ratio: 800 / 1280; border-radius: 10px; box-shadow: 0 0 0 1px var(--line); background: var(--bg); }
+.preview-screen { position: absolute; inset: 0 auto auto 0; width: 800px; height: 1280px; transform: scale(0); transform-origin: top left; pointer-events: none; background: var(--bg); padding: 24px; }
+.preview-screen header { font-size: 42px; font-weight: 700; margin-bottom: 36px; }
+#preview-grid { gap: 24px; margin-inline: auto; }
+#preview-grid .cap { height: 30px; flex-basis: 30px; }
+#preview-grid .slot { border-radius: 21px; }
+#preview-grid .slot:not(.key) { border: 0; background: #e8edf3; }
+#preview-grid .widget-symbol { font-size: 30px; }
+
+/* Draft and receiver preview are compared at the same physical display size. */
+.stage { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.preview-frame { width: min(100%, 240px); }
+.edit-pane { border-left: 0; }
+.edit-frame { overflow: visible; --frame-scale: .25; }
+.edit-frame header { font-size: calc(42px * var(--frame-scale)); font-weight: 700; padding: calc(24px * var(--frame-scale)); margin-bottom: calc(12px * var(--frame-scale)); }
+.edit-frame #grid { margin-inline: auto; }
+.edit-frame .cap { height: calc(30px * var(--frame-scale)); flex-basis: calc(30px * var(--frame-scale)); }
+.edit-frame .widget-symbol { font-size: calc(30px * var(--frame-scale)); }
+
+#widgets .widget-size { color: var(--sub); font-size: 10px; font-weight: 500; }

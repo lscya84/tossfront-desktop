@@ -203,19 +203,28 @@ $("profile-remove").onclick = () => {
 };
 $("presentmon").oninput = () => { if (layout) markDirty(); };
 
+function deviceGridGeometry(p) {
+  const gap = 24;
+  const caption = 30;
+  const contentWidth = 752;
+  const maxHeight = p.id === "home" ? 944 : 3 * ((contentWidth - 4 * gap) / 5) + 2 * gap;
+  const side = Math.max(48, Math.min((contentWidth - gap * (p.columns - 1)) / p.columns,
+    (maxHeight - p.rows * caption - gap * (p.rows - 1)) / p.rows));
+  return {gap, caption, side};
+}
+
 function fitGrid() {
+  if (!layout) return;
   const p = page();
-  const stage = document.querySelector(".stage");
-  const w = stage.clientWidth - 48;
-  const h = stage.clientHeight - 48;
   const grid = $("grid");
-  const gap = 12;
-  const caption = 15;
-  const side = Math.max(24, Math.min((w - gap * (p.columns - 1)) / p.columns, (h - p.rows * caption - gap * (p.rows - 1)) / p.rows));
-  grid.style.width = side * p.columns + gap * (p.columns - 1) + "px";
-  grid.style.setProperty("--widget-row", side + caption + "px");
-  grid.style.setProperty("--widget-font", Math.max(9, side * 0.15) + "px");
-  grid.style.setProperty("--widget-value-font", Math.max(9, side * 0.20) + "px");
+  const scale = $("edit-frame").clientWidth / 800;
+  const { gap, caption, side } = deviceGridGeometry(p);
+  $("edit-frame").style.setProperty("--frame-scale", scale);
+  grid.style.gap = gap * scale + "px";
+  grid.style.width = (side * p.columns + gap * (p.columns - 1)) * scale + "px";
+  grid.style.setProperty("--widget-row", (side + caption) * scale + "px");
+  grid.style.setProperty("--widget-font", Math.max(17, side * .15) * scale + "px");
+  grid.style.setProperty("--widget-value-font", Math.max(17, side * .20) * scale + "px");
 }
 
 const fonts = {pretendard:"Pretendard, sans-serif", sans:"sans-serif", mono:"monospace", noto_sans_kr:'"Noto Sans CJK KR", "Noto Sans KR", sans-serif', noto_serif_kr:'"Noto Serif CJK KR", "Noto Serif KR", serif', noto_mono_kr:'"Noto Sans Mono CJK KR", "Noto Sans Mono CJK KR", monospace', jua:"Jua, sans-serif", gaegu:"Gaegu, sans-serif", dongle:"Dongle, sans-serif"};
@@ -274,6 +283,23 @@ function widgetGraphic(kind, state, sample = false) {
   icon.textContent = symbol;
   return icon;
 }
+const preferredWidgetWidths = { weather: 2, system: 4 };
+
+function placeWidget(kind, slot) {
+  const p = page();
+  const preferred = preferredWidgetWidths[kind] || 1;
+  const available = Math.min(preferred, p.columns - slot % p.columns);
+  for (let width = available; width > 0; width--) {
+    const footprint = width > 1 ? { width } : {};
+    if (!fits([...p.keys, { slot, ...footprint }], p.columns, p.rows)) continue;
+    addKey(slot, footprint);
+    setAction(kind);
+    if (width < preferred && !needsHubUpdate()) say(`공간에 맞춰 ${width}×1로 놓았어요 (권장 ${preferred}×1)`);
+    return;
+  }
+  say("빈 칸에 위젯을 놓아 주세요", true);
+}
+
 const samples = {none:"＋", run:"▣", ha:"켜짐", sensor:"24.3 °C", weather:"맑음 · 19 °C", cpu:"24%", gpu:"56%", ram:"62%", fps:"120 FPS", system:"CPU 24% · GPU 56%\nRAM 62% · FPS 120", clock:"13:57", date:"12.11"};
 for (const widget of $("widgets").querySelectorAll("[data-widget]")) {
   const thumbnail = document.createElement("span");
@@ -295,6 +321,10 @@ for (const widget of $("widgets").querySelectorAll("[data-widget]")) {
     thumbnail.append(document.createTextNode(samples[widget.dataset.widget]));
   }
   widget.prepend(thumbnail);
+  const size = document.createElement("small");
+  size.className = "widget-size";
+  size.textContent = `${preferredWidgetWidths[widget.dataset.widget] || 1}×1`;
+  widget.append(size);
   widget.ondragstart = (event) => event.dataTransfer.setData("application/x-toss-widget", widget.dataset.widget);
 }
 
@@ -348,6 +378,34 @@ function resizeHandle(key, cell) {
   };
   return handle;
 }
+
+// Render an inert copy of the draft with the receiver's 800×1280 grid geometry.
+function renderDevicePreview(p, cells) {
+  const grid = $("preview-grid");
+  const { gap, caption, side } = deviceGridGeometry(p);
+  grid.style.width = side * p.columns + gap * (p.columns - 1) + "px";
+  grid.style.gridTemplateColumns = `repeat(${p.columns}, minmax(0, 1fr))`;
+  grid.style.setProperty("--widget-row", side + caption + "px");
+  grid.style.setProperty("--widget-font", Math.max(17, side * 0.15) + "px");
+  grid.style.setProperty("--widget-value-font", Math.max(17, side * 0.20) + "px");
+  $("edit-title").textContent = $("preview-title").textContent = p.id === "home" ? "스마트홈" : p.program || "스트림덱";
+  grid.replaceChildren(...cells.map((cell) => {
+    const copy = cell.cloneNode(true);
+    copy.querySelectorAll(".resize-handle, .resize-outline").forEach((el) => el.remove());
+    const box = copy.querySelector(".slot");
+    box.classList.remove("sel");
+    box.draggable = false;
+    if (!box.classList.contains("key")) box.textContent = "";
+    const look = p.keys.find((key) => key.slot === Number(box.dataset.slot))?.appearance;
+    if (look) copy.querySelectorAll(".cap, .inside-caption").forEach((el) => { el.style.fontSize = look.size + "px"; });
+    return copy;
+  }));
+}
+
+new ResizeObserver(([entry]) => {
+  $("preview-screen").style.transform = `scale(${entry.contentRect.width / 800})`;
+}).observe($("preview-frame"));
+new ResizeObserver(fitGrid).observe($("edit-frame"));
 
 async function renderGrid() {
   const p = page();
@@ -414,7 +472,11 @@ async function renderGrid() {
       } else if (key.image) {
         const img = document.createElement("img");
         img.alt = key.label;
-        imageUrl(key.image).then((u) => (img.src = u)).catch(() => {});
+        imageUrl(key.image).then((url) => {
+          img.src = url;
+          const preview = $("preview-grid").querySelector(`[data-slot="${slot}"] img`);
+          if (img.isConnected && preview) preview.src = url;
+        }).catch(() => {});
         box.append(img);
         if (key.show_label) cap.textContent = key.label;
       } else {
@@ -443,7 +505,7 @@ async function renderGrid() {
         }
         for (const caption of [cap, box.querySelector(".inside-caption")].filter(Boolean)) {
           caption.style.fontFamily = fonts[look.font];
-          caption.style.fontSize = Math.max(9, Math.round(look.size * 0.7)) + "px";
+          caption.style.fontSize = `calc(${look.size}px * var(--frame-scale))`;
           caption.style.fontWeight = look.bold ? "700" : "400";
           caption.style.color = look.color;
         }
@@ -466,9 +528,7 @@ async function renderGrid() {
       if (widget) {
         if (key) return say("빈 칸에 위젯을 놓아 주세요", true);
         if (["sensor", "weather"].includes(widget) && !entities.some((entity) => entity.domain === widget)) return say("Home Assistant를 연결하고 센서를 불러와 주세요", true);
-        addKey(slot);
-        setAction(widget);
-        renderGrid();
+        placeWidget(widget, slot);
       } else {
         moveKey(e.dataTransfer.getData("text/plain"), slot);
       }
@@ -477,10 +537,11 @@ async function renderGrid() {
     cells.push(cell);
   }
   grid.replaceChildren(...cells);
+  renderDevicePreview(p, cells);
 }
 
-function addKey(slot) {
-  const key = { id: newId(), slot, label: "", show_label: true, mask: "rounded", bg: "#FFFFFF", action: { type: "none" } };
+function addKey(slot, footprint = {}) {
+  const key = { id: newId(), slot, ...footprint, label: "", show_label: true, mask: "rounded", bg: "#FFFFFF", action: { type: "none" } };
   page().keys.push(key);
   markDirty();
   selectKey(key.id);
@@ -522,6 +583,7 @@ function resizeGrid(cols, rows) {
 $("back-widgets").onclick = () => selectKey(null);
 
 async function selectKey(id) {
+  if (selId !== id) $("entity-search").value = "";
   selId = id;
   const key = sel();
   $("pick").hidden = !!key;
@@ -630,31 +692,38 @@ function setAction(kind) {
   renderGrid();
 }
 
+function entityValue(entity) {
+  return entity && entity.state && !["unknown", "unavailable"].includes(entity.state)
+    ? [({on:"켜짐",off:"꺼짐"})[entity.state] || entity.state, entity.unit].filter(Boolean).join(" ")
+    : "—";
+}
+
 function renderHaFields() {
   const key = sel();
   const select = $("entity");
-  const groups = {};
-  for (const e of entities.filter((item) => readOnly(key.action) ? item.domain === key.action.type : SERVICES[item.domain])) (groups[e.domain] ||= []).push(e);
-  select.replaceChildren(
-    ...Object.entries(groups).map(([d, list]) => {
-      const g = document.createElement("optgroup");
-      g.label = DOMAIN_NAMES[d] || d;
-      for (const e of list) {
-        const o = document.createElement("option");
-        o.value = e.entity_id;
-        o.textContent = e.name;
-        g.append(o);
-      }
-      return g;
-    }),
-  );
-  if (!entities.some((e) => e.entity_id === key.action.entity_id)) {
-    const o = document.createElement("option");
-    o.value = key.action.entity_id;
-    o.textContent = key.action.entity_id;
-    select.prepend(o);
+  const terms = $("entity-search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const groups = new Map();
+  for (const e of entities) {
+    if (readOnly(key.action) ? e.domain !== key.action.type : !Object.hasOwn(SERVICES,e.domain)) continue;
+    const text = `${e.name} ${e.entity_id}`.toLowerCase();
+    if (!terms.every((term) => text.includes(term))) continue;
+    if (!groups.has(e.domain)) groups.set(e.domain, []);
+    groups.get(e.domain).push(e);
+  }
+  select.replaceChildren();
+  for (const [domain, list] of groups) {
+    const group = document.createElement("optgroup");
+    group.label = DOMAIN_NAMES[domain] || domain;
+    for (const e of list) group.append(new Option(`${e.name} · ${entityValue(e)}`,e.entity_id));
+    select.append(group);
+  }
+  const current = entities.find((e) => e.entity_id === key.action.entity_id);
+  const count = select.options.length;
+  if (![...select.options].some((o) => o.value === key.action.entity_id)) {
+    select.prepend(new Option(`현재 선택: ${current?.name || key.action.entity_id}`, key.action.entity_id));
   }
   select.value = key.action.entity_id;
+  $("entity-summary").textContent = count ? `검색 결과 ${count}개 · 현재값 ${entityValue(current)}` : "일치하는 기기가 없어요 · 현재 선택은 유지됩니다";
   const services = readOnly(key.action) ? [] : (SERVICES[key.action.domain] || [["toggle", "토글"]]);
   $("service").replaceChildren(
     ...services.map(([v, name]) => {
@@ -892,6 +961,24 @@ for (const id of ["media", "volume"])
       setSeg(id, b.dataset.v);
       markDirty();
     };
+$("entity-search").oninput = () => renderHaFields();
+$("duplicate-widget").onclick = () => {
+  const source = sel();
+  if (!source) return;
+  const p = page();
+  const copy = { ...structuredClone(source), id: newId() };
+  const slots = Array.from({length:p.columns * p.rows}, (_, i) => (source.slot + 1 + i) % (p.columns * p.rows));
+  const slot = slots.find((candidate) => fits([...p.keys, { ...copy, slot:candidate }], p.columns, p.rows));
+  if (slot === undefined) return say("같은 크기로 복제할 빈 공간이 없어요", true);
+  copy.slot = slot;
+  if (progs[source.id]) {
+    progs[copy.id] = structuredClone(progs[source.id]);
+    if (actionKind(copy.action) === "run") copy.action.action.name = copy.id;
+  }
+  p.keys.push(copy);
+  markDirty();
+  selectKey(copy.id);
+};
 $("entity").onchange = () => {
   const key = sel();
   const e = entities.find((x) => x.entity_id === $("entity").value);
@@ -951,6 +1038,67 @@ for (const id of ["cols", "rows"]) {
 }
 window.addEventListener("resize", fitGrid);
 
+const backupFormat = "tossfront-deck";
+const backupLimit = 64 * 1024 * 1024;
+function referencedImages(draft) {
+  return new Set(draft.pages.flatMap((p) => p.keys.flatMap((k) => [k.image, k.source].filter(Boolean))));
+}
+
+$("backup-export").onclick = async () => {
+  if (!layout) return say("배치를 먼저 불러와 주세요", true);
+  try {
+    const draft = structuredClone(layout);
+    const images = [];
+    for (const sha of referencedImages(draft)) {
+      await imageUrl(sha);
+      images.push({ sha, data: imgs.get(sha).data });
+    }
+    const blob = new Blob([JSON.stringify({format:backupFormat, version:1, layout:draft, images})], {type:"application/json"});
+    if (blob.size > backupLimit) throw Error("백업 파일이 너무 커요");
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "tossfront-deck-" + new Date().toISOString().slice(0,10) + ".json";
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    say("배치와 이미지 백업을 내보냈어요");
+  } catch (error) { say(String(error), true); }
+};
+
+$("backup-import").onclick = () => $("backup-file").click();
+$("backup-file").onchange = async (event) => {
+  const file = event.target.files[0];
+  event.target.value = "";
+  if (!file || !layout) return;
+  try {
+    if (file.size > backupLimit) throw Error("백업 파일이 너무 커요");
+    const backup = JSON.parse(await file.text());
+    if (backup?.format !== backupFormat || backup.version !== 1 || !Array.isArray(backup.images)) throw Error("토스프론트 배치 백업 파일이 아니에요");
+    await invoke("validate_deck_backup", {layout:backup.layout});
+    if (!["deck", "home"].every((id) => backup.layout.pages.some((p) => p.id === id))) throw Error("스트림덱과 스마트홈 페이지가 필요해요");
+    const needed = referencedImages(backup.layout);
+    const verified = new Map();
+    for (const image of backup.images) {
+      if (!needed.has(image?.sha) || verified.has(image.sha) || typeof image.data !== "string" || image.data.length > 550000) throw Error("백업 이미지 목록이 올바르지 않아요");
+      const bytes = Uint8Array.from(atob(image.data), (char) => char.charCodeAt(0));
+      if (bytes.length > 400 * 1024 || ![137,80,78,71,13,10,26,10].every((value,index) => bytes[index] === value) || await shaHex(bytes) !== image.sha) throw Error("백업 이미지 검증에 실패했어요");
+      verified.set(image.sha, { data:image.data, url:"data:image/png;base64," + image.data });
+    }
+    if (verified.size !== needed.size) throw Error("백업에 필요한 이미지가 빠졌어요");
+    if (dirty && !window.confirm("저장하지 않은 편집 내용을 백업 미리보기로 바꿀까요? 2호기에는 아직 적용하지 않아요.")) return;
+    // Local executable paths are intentionally excluded and must be selected again.
+    progs = {};
+    layout = backup.layout;
+    for (const [sha, entry] of verified) imgs.set(sha, entry);
+    pageId = layout.pages.some((p) => p.id === pageId) ? pageId : layout.pages[0].id;
+    markDirty();
+    selectKey(null);
+    renderAll();
+    const hasPrograms = layout.pages.some((p) => p.keys.some((k) => actionKind(k.action) === "run"));
+    say(hasPrograms ? "복원 미리보기 · 실행 파일을 다시 지정한 뒤 저장하세요" : "복원 미리보기 · 저장을 눌러야 적용돼요");
+  } catch (error) { say(String(error), true); }
+};
+
 // ---------- 저장 / save ----------
 $("save").onclick = async () => {
   if (needsHubUpdate()) return;
@@ -958,12 +1106,7 @@ $("save").onclick = async () => {
   say("저장 중…");
   clearTimeout(bakeTimer);
   try {
-    const needed = new Set();
-    for (const p of layout.pages)
-      for (const k of p.keys) {
-        if (k.image) needed.add(k.image);
-        if (k.source) needed.add(k.source);
-      }
+    const needed = referencedImages(layout);
     const images = [...needed].filter((s) => !hubImages.has(s) && imgs.has(s)).map((sha) => ({ sha, data: imgs.get(sha).data }));
     const programs = [];
     for (const p of layout.pages)

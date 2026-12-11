@@ -12,6 +12,9 @@
     <span id="link" class="state">연결 확인 중</span>
     <span class="grow"></span>
     <span id="msg" class="msg"></span>
+    <button id="backup-export">백업</button>
+    <button id="backup-import">복원</button>
+    <input id="backup-file" type="file" accept=".json,application/json" hidden>
     <button id="save" class="primary" disabled>저장</button>
   </header>
 
@@ -66,7 +69,24 @@
       </div>
 
       <div class="stage">
-        <div id="grid" class="grid"></div>
+        <section class="preview-pane edit-pane" aria-label="배치 편집">
+          <h2>배치 편집</h2>
+          <div id="edit-frame" class="preview-frame edit-frame">
+            <header id="edit-title"></header>
+            <div id="grid" class="grid"></div>
+          </div>
+          <p>800 × 1280 · 카드 배치</p>
+        </section>
+        <section class="preview-pane" aria-label="2호기 화면 미리보기">
+          <h2>2호기 미리보기</h2>
+          <div id="preview-frame" class="preview-frame">
+            <div id="preview-screen" class="preview-screen">
+              <header id="preview-title"></header>
+              <div id="preview-grid" class="grid"></div>
+            </div>
+          </div>
+          <p>800 × 1280 · 편집 중인 배치</p>
+        </section>
       </div>
     </section>
 
@@ -166,7 +186,9 @@
             </div>
           </div>
           <div id="f-ha" class="fields" hidden>
-            <select id="entity"></select>
+            <label>HA 기기 검색 <input id="entity-search" type="search" placeholder="예: 거실, 온도" autocomplete="off"></label>
+            <select id="entity" aria-label="HA 기기"></select>
+            <small id="entity-summary" aria-live="polite"></small>
             <div class="seg wide" id="service"></div>
           </div>
         </section>
@@ -175,6 +197,7 @@
           <label class="row">너비(칸) <input id="widget-width" type="number" min="1" max="6"></label>
           <label class="row">높이(칸) <input id="widget-height" type="number" min="1" max="6"></label>
         </section>
+        <button id="duplicate-widget">카드 복제</button>
         <button id="del" class="danger">버튼 삭제</button>
       </div>
     </aside>
