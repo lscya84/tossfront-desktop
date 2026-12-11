@@ -39,6 +39,7 @@ fn install_at(root: &Path, version: &str) -> Result<()> {
         fs::rename(file, directory.join(name))?;
     }
     write_weather_assets(&directory)?;
+    fs::write(directory.join("weather-credits.md"), include_str!("../../assets/weather/README.md"))?;
     let link = staging.path().join("current");
     symlink(version, &link)?;
     fs::rename(link, root.join("current"))?;

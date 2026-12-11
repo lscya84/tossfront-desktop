@@ -9,9 +9,10 @@ Window {
         anchors.fill: parent
         anchors.margins: 4
         radius: 36
-        color: "#f2f4f6"
+        color: root.deckSurface
         antialiasing: true
     }
+    readonly property color deckSurface: "#f2f4f6"
     property bool previewMode: false
     property var previewDeckPage: null
     property date clock: new Date()
@@ -440,8 +441,38 @@ Window {
                 anchors.fill: parent
                 visible: weatherFilm.visible
                 gradient: Gradient {
-                    GradientStop { position: 0; color: "#22101928" }
-                    GradientStop { position: 1; color: "#91101928" }
+                    orientation: Gradient.Horizontal
+                    GradientStop { position: 0; color: "#b0101928" }
+                    GradientStop { position: 1; color: "#10101928" }
+                }
+            }
+            // Qt Quick's software backend only supports rectangular Item clipping.
+            // Paint the surrounding deck color into the four corners of the footage.
+            Canvas {
+                anchors.fill: parent
+                visible: weatherFilm.visible && tileFace.radius > 0
+                readonly property real rounding: tileFace.radius
+                onRoundingChanged: requestPaint()
+                onVisibleChanged: if (visible) requestPaint()
+                onWidthChanged: requestPaint()
+                onHeightChanged: requestPaint()
+                onPaint: {
+                    const ctx = getContext("2d")
+                    const r = Math.min(rounding, width / 2, height / 2)
+                    ctx.clearRect(0, 0, width, height)
+                    if (r <= 0) return
+                    ctx.fillStyle = root.deckSurface
+                    ctx.fillRect(0, 0, width, height)
+                    ctx.globalCompositeOperation = "destination-out"
+                    ctx.beginPath()
+                    ctx.roundedRect(0, 0, width, height, r, r)
+                    ctx.fill()
+                    ctx.globalCompositeOperation = "source-over"
+                    if (tileFace.border.width) {
+                        ctx.strokeStyle = tileFace.border.color
+                        ctx.lineWidth = tileFace.border.width
+                        ctx.stroke()
+                    }
                 }
             }
             Image {
@@ -453,10 +484,33 @@ Window {
                 fillMode: hk.isPhoto ? Image.PreserveAspectCrop : Image.PreserveAspectFit
                 clip: hk.isPhoto
             }
+            Column {
+                visible: hk.isWeather
+                anchors.left: parent.left
+                anchors.leftMargin: Math.max(8, parent.width * 0.065)
+                anchors.verticalCenter: parent.verticalCenter
+                width: parent.width * 0.56
+                spacing: 2
+                Label {
+                    width: parent.width
+                    text: hk.haState && root.hub.ha && root.hub.ha.ok && typeof hk.haState.temperature === "number" ? Math.round(hk.haState.temperature) + "°" : "—"
+                    color: weatherFilm.visible ? "white" : "#191f28"
+                    font.pixelSize: Math.max(14, Math.min(parent.parent.height * .40, width * .33))
+                    font.weight: Font.DemiBold
+                    elide: Text.ElideRight
+                }
+                Label {
+                    width: parent.width
+                    text: hk.haState && root.hub.ha && root.hub.ha.ok ? root.weatherName(hk.haState.state) : "날씨 정보 없음"
+                    color: weatherFilm.visible ? "#eef3fb" : "#4e5968"
+                    font.pixelSize: Math.max(10, Math.min(23, parent.parent.height * .16))
+                    elide: Text.ElideRight
+                }
+            }
             Label {
                 anchors.centerIn: parent
                 width: parent.width - 14
-                visible: !hk.isSystem && !!(hk.key && (hk.isSensor || (!hk.key.image && !hk.appearance)))
+                visible: !hk.isWeather && !hk.isSystem && !!(hk.key && (hk.isSensor || (!hk.key.image && !hk.appearance)))
                 text: hk.isSensor ? ((hk.widgetSymbol && !hk.isWeather ? hk.widgetSymbol + " " : "") + (hk.expanded && !hk.appearance ? hk.key.label + "\n" + hk.sensorValue + (hk.spanY > 1 && hk.sensorValue === "—" ? "\n값 없음" : "") : hk.sensorValue)) : hk.key ? hk.key.label : ""
                 horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; maximumLineCount: hk.isSensor && (hk.spanY > 1 || (hk.expanded && hk.key.action.metric === "system")) ? 3 : 2; elide: Text.ElideRight
                 font.pixelSize: Math.max(17, hk.side * (hk.isSensor && hk.expanded ? 0.20 : 0.15)); font.bold: true
