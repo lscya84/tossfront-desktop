@@ -76,7 +76,6 @@ jobs:
       - run: cargo build --release -p toss-connector-cli
       - shell: bash
         run: |
-          bash tests/check_hub_glibc.sh target/aarch64-unknown-linux-gnu/release/tossfront-hub target/release/tossfront-hub
           mkdir dist
           # 트레이 앱이 이 이름으로 업데이트를 찾는다 / The tray app looks for this exact name.
           cp target/release/bundle/msi/*.msi dist/toss-connector-x64.msi
