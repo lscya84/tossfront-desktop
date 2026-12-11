@@ -209,14 +209,47 @@ pub async fn exe_icon(path: String) -> Result<String, String> {
                     r#"
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
-$icon = [System.Drawing.Icon]::ExtractAssociatedIcon($env:TOSSFRONT_ICON_PATH)
-if ($null -eq $icon) { throw 'No executable icon' }
-$bitmap = $icon.ToBitmap()
-$stream = [System.IO.MemoryStream]::new()
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class TossIcon {
+  [DllImport("user32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+  public static extern uint PrivateExtractIconsW(string file, int index, int width, int height, IntPtr[] icons, uint[] ids, uint count, uint flags);
+  [DllImport("user32.dll")]
+  [return: MarshalAs(UnmanagedType.Bool)]
+  public static extern bool DestroyIcon(IntPtr icon);
+}
+'@
+$handles = [IntPtr[]]::new(1)
+$ids = [uint32[]]::new(1)
+$icon = $null
+$ownsIcon = $false
 try {
-  $bitmap.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
-  [Convert]::ToBase64String($stream.ToArray())
-} finally { $stream.Dispose(); $bitmap.Dispose(); $icon.Dispose() }
+  foreach ($size in @(256,128,64,48,32)) {
+    $count = [TossIcon]::PrivateExtractIconsW($env:TOSSFRONT_ICON_PATH, 0, $size, $size, $handles, $ids, 1, 0)
+    if ($count -eq 1 -and $handles[0] -ne [IntPtr]::Zero) {
+      $icon = [System.Drawing.Icon]::FromHandle($handles[0])
+      $ownsIcon = $true
+      break
+    }
+    if ($handles[0] -ne [IntPtr]::Zero) {
+      [void][TossIcon]::DestroyIcon($handles[0])
+      $handles[0] = [IntPtr]::Zero
+    }
+  }
+  if ($null -eq $icon) { $icon = [System.Drawing.Icon]::ExtractAssociatedIcon($env:TOSSFRONT_ICON_PATH) }
+  if ($null -eq $icon) { throw 'No executable icon' }
+  $bitmap = $icon.ToBitmap()
+  $stream = [System.IO.MemoryStream]::new()
+  try {
+    $bitmap.Save($stream, [System.Drawing.Imaging.ImageFormat]::Png)
+    [Convert]::ToBase64String($stream.ToArray())
+  } finally { $stream.Dispose(); $bitmap.Dispose() }
+} finally {
+  if ($null -ne $icon) { $icon.Dispose() }
+  if ($ownsIcon) { [void][TossIcon]::DestroyIcon($handles[0]) }
+}
+
 "#,
                 ])
                 .env("TOSSFRONT_ICON_PATH", path)
@@ -253,5 +286,13 @@ pub async fn render_deck_preview(page: toss_proto::deck::DeckPage, state: State<
     match state.agent.request(HubRequest::RenderPreview { page }).await.map_err(|e| e.to_string())? {
         HubReply::Preview { png } => Ok(png),
         _ => Err("2호기가 QML 미리보기를 지원하지 않습니다".into()),
+    }
+}
+
+#[tauri::command]
+pub async fn configure_immich(url: String, api_key: String, album: String, state: State<'_, AppState>) -> Result<(), String> {
+    match state.agent.request(HubRequest::ImmichConfig { url, api_key, album }).await.map_err(|e| e.to_string())? {
+        HubReply::Ok => Ok(()),
+        _ => Err("Immich 설정을 저장하지 못했습니다".into()),
     }
 }

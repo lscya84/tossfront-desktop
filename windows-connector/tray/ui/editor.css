@@ -202,3 +202,6 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--primary) inset; }
 #ha-catalog-items button { display: grid; gap: 6px; min-width: 0; min-height: 66px; padding: 6px; border: 1px solid var(--line); cursor: grab; }
 #ha-catalog-items button[aria-pressed="true"] { border-color: var(--primary); background: var(--primary-soft); }
 #ha-catalog-items strong { overflow-wrap: anywhere; font-size: 12px; }
+#home-extra { margin-top: 12px; }
+#home-extra button { min-height: 44px; background: var(--primary-soft); color: var(--primary-deep); }
+.slot.key.photo-widget img { object-fit: cover; }

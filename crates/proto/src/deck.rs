@@ -85,6 +85,12 @@ pub struct KeyAppearance {
     pub size: u8,
     pub bold: bool,
     pub color: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_background: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_opacity: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub caption_shape: Option<Mask>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -133,6 +139,10 @@ pub enum KeyAction {
     Hotkey {
         shortcut: String,
     },
+    Photo,
+    Immich {
+        album: String,
+    },
     Sensor {
         entity_id: String,
     },
@@ -158,6 +168,7 @@ pub enum MetricKind {
     Fps,
     System,
     Clock,
+    Calendar,
     Date,
 }
 
@@ -240,15 +251,35 @@ impl DeckLayout {
                     && (k.width.is_some()
                         || k.height.is_some()
                         || k.appearance.is_some()
-                        || matches!(k.action, KeyAction::Sensor { .. } | KeyAction::Weather { .. } | KeyAction::Metric { .. }))
+                        || matches!(
+                            k.action,
+                            KeyAction::Immich { .. }
+                                | KeyAction::Photo
+                                | KeyAction::Sensor { .. }
+                                | KeyAction::Weather { .. }
+                                | KeyAction::Metric { .. }
+                        ))
                 {
                     return Err("위젯은 배치 형식 2가 필요합니다".into());
                 }
                 if let Some(style) = &k.appearance {
+                    if style.caption_opacity.is_some_and(|v| v > 100)
+                        || style
+                            .caption_background
+                            .as_ref()
+                            .is_some_and(|c| !c.strip_prefix('#').is_some_and(|v| v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit())))
+                    {
+                        return Err("캡션 배경 설정이 올바르지 않습니다".into());
+                    }
                     if !(12..=36).contains(&style.size)
                         || !style.color.strip_prefix('#').is_some_and(|v| v.len() == 6 && v.bytes().all(|b| b.is_ascii_hexdigit()))
                     {
                         return Err("캡션 스타일이 올바르지 않습니다".into());
+                    }
+                }
+                if let KeyAction::Immich { album } = &k.action {
+                    if !valid_album_id(album) {
+                        return Err("Immich 앨범 ID가 올바르지 않습니다".into());
                     }
                 }
                 if let KeyAction::Sensor { entity_id } | KeyAction::Weather { entity_id } = &k.action {
@@ -328,6 +359,11 @@ pub fn is_sha(s: &str) -> bool {
 pub enum HubRequest {
     UpdateApply {
         version: String,
+    },
+    ImmichConfig {
+        url: String,
+        api_key: String,
+        album: String,
     },
     UpdateStatus,
     RenderPreview {
@@ -498,4 +534,8 @@ fn widget_footprint_and_sensor_require_schema_two() {
     layout.pages[0].keys.pop();
     layout.pages[0].keys[0].slot = 3;
     assert!(layout.validate().is_err());
+}
+
+pub fn valid_album_id(id: &str) -> bool {
+    id.len() == 36 && id.bytes().enumerate().all(|(i, b)| if [8, 13, 18, 23].contains(&i) { b == b'-' } else { b.is_ascii_hexdigit() })
 }

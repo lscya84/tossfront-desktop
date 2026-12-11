@@ -45,6 +45,10 @@
       <span id="state" class="state">대기 중</span>
       <button class="primary" data-go="pair">새 기기 연결</button>
     </header>
+    <section class="card" aria-label="프로그램 업데이트">
+      <div class="row"><span>프로그램 업데이트</span><button id="update" class="primary">업데이트 확인</button></div>
+      <p id="update-result" class="hint" role="status" hidden></p>
+    </section>
     <div class="scroll">
     <section class="card">
       <div class="row"><span>기기</span><b id="hub">—</b></div>
@@ -56,8 +60,6 @@
       <div class="row"><span>GPU</span><b id="gpu">—</b></div>
       <div class="row"><span>RAM</span><b id="ram">—</b></div>
     </section>
-      <button id="update" class="update">업데이트 확인</button>
-      <p id="update-result" class="hint" role="status"></p>
       <section class="card">
         <label class="row"><span>PC 이름</span><input id="name" class="inline" maxlength="32"></label>
         <label class="row"><span>로그인 시 자동 시작</span><input type="checkbox" id="autostart" class="toggle"></label>

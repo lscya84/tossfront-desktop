@@ -279,7 +279,12 @@ impl Hub {
     pub async fn press(&self, page: &str, key: &str) -> Result<()> {
         let action = self.deck().find(page, key).map(|k| k.action.clone()).ok_or_else(|| anyhow!("버튼 없음 / no such key"))?;
         match action {
-            KeyAction::None | KeyAction::Sensor { .. } | KeyAction::Weather { .. } | KeyAction::Metric { .. } => Ok(()),
+            KeyAction::None
+            | KeyAction::Immich { .. }
+            | KeyAction::Photo
+            | KeyAction::Sensor { .. }
+            | KeyAction::Weather { .. }
+            | KeyAction::Metric { .. } => Ok(()),
             KeyAction::Hotkey { .. } => {
                 let pcs = self.connected();
                 let [(fingerprint, _)] = pcs.as_slice() else { bail!("PC 한 대만 연결해 주세요 / connect exactly one PC") };
@@ -623,6 +628,9 @@ fn handle_request(shared: &Shared, req: HubRequest) -> HubReply {
     let err = |e: anyhow::Error| HubReply::Error { message: format!("{e:#}") };
     match req {
         HubRequest::UpdateApply { .. } => HubReply::Error { message: "invalid update request".into() },
+        HubRequest::ImmichConfig { url, api_key, album } => {
+            save_immich(&shared.dir, &url, &api_key, &album).map(|_| HubReply::Ok).unwrap_or_else(err)
+        }
         HubRequest::UpdateStatus => update::status(&shared.dir),
         HubRequest::RenderPreview { page } => preview::render(page).unwrap_or_else(err),
         HubRequest::GetDeck => HubReply::Deck { layout: shared.deck.lock().unwrap().clone(), images: shared.store.images() },
@@ -704,4 +712,34 @@ async fn poll_ha(shared: Arc<Shared>) {
             _ = shared.ha_poke.notified() => {}
         }
     }
+}
+
+fn save_immich(dir: &std::path::Path, url: &str, api_key: &str, album: &str) -> anyhow::Result<()> {
+    use std::io::Write;
+    let origin = url.trim().trim_end_matches('/');
+    let host = origin.strip_prefix("https://").ok_or_else(|| anyhow::anyhow!("Immich HTTPS 주소를 입력해 주세요"))?;
+    if host.is_empty()
+        || host.contains(['/', '@', '?', '#', '\\'])
+        || host.chars().any(char::is_whitespace)
+        || !toss_proto::deck::valid_album_id(album)
+    {
+        anyhow::bail!("Immich 주소 또는 앨범 ID가 올바르지 않습니다");
+    }
+    if api_key.is_empty() || api_key.len() > 512 || !api_key.bytes().all(|b| b.is_ascii_graphic()) {
+        anyhow::bail!("Immich 읽기 전용 API 키를 입력해 주세요");
+    }
+    let endpoint = format!("{origin}/api/albums/{album}?withoutAssets=true");
+    ureq::AgentBuilder::new()
+        .redirects(0)
+        .timeout(std::time::Duration::from_secs(5))
+        .build()
+        .get(&endpoint)
+        .set("x-api-key", api_key)
+        .call()
+        .map_err(|_| anyhow::anyhow!("Immich 앨범을 열 수 없습니다. 주소·권한·앨범 ID를 확인해 주세요"))?;
+    let mut file = tempfile::NamedTempFile::new_in(dir)?;
+    file.write_all(&serde_json::to_vec(&serde_json::json!({"url":origin,"api_key":api_key}))?)?;
+    file.as_file().sync_all()?;
+    file.persist(dir.join("immich.json"))?;
+    Ok(())
 }

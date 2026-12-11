@@ -5,6 +5,9 @@ import os
 import socket
 import subprocess
 import threading
+import re
+import urllib.request
+import urllib.parse
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -236,6 +239,49 @@ def external_mouse():
             continue
     return False
 
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+immich_cache = {}
+immich_lock = threading.Lock()
+album_id = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
+
+def immich_photo(album):
+    directory = Path(os.environ.get("TOSSFRONT_HUB_HOME") or
+                     (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "tossfront-hub"))
+    settings = directory / "immich.json"
+    stamp = settings.stat().st_mtime_ns
+    with immich_lock:
+        cached = immich_cache.get(album)
+        if cached and cached[0] == stamp and time.monotonic() - cached[1] < 30:
+            return cached[2:]
+        config = json.loads(settings.read_text())
+        origin = urllib.parse.urlsplit(config["url"])
+        if origin.scheme != "https" or not origin.hostname or origin.username or origin.password or origin.path or origin.query or origin.fragment:
+            raise ValueError("invalid Immich origin")
+        opener = urllib.request.build_opener(NoRedirect)
+        def get(path, limit):
+            req = urllib.request.Request(config["url"] + path, headers={"x-api-key":config["api_key"]})
+            with opener.open(req, timeout=5) as response:
+                data = response.read(limit + 1)
+                if len(data) > limit:
+                    raise ValueError("Immich response too large")
+                return response.headers.get_content_type(), data
+        _, raw = get("/api/albums/" + album, 12 * 1024 * 1024)
+        assets = json.loads(raw).get("assets", [])
+        photos = [a for a in assets if a.get("type") == "IMAGE" and album_id.fullmatch(a.get("id", ""))]
+        if not photos:
+            raise ValueError("album contains no images")
+        newest = max(photos, key=lambda a: a.get("fileCreatedAt", ""))
+        mime, photo = get("/api/assets/" + newest["id"] + "/thumbnail?size=preview", 5 * 1024 * 1024)
+        if mime not in ("image/jpeg", "image/png", "image/webp"):
+            raise ValueError("unsupported image")
+        if len(immich_cache) >= 8:
+            immich_cache.clear()
+        immich_cache[album] = (stamp, time.monotonic(), mime, photo)
+        return mime, photo
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -278,6 +324,20 @@ class Handler(BaseHTTPRequestHandler):
         return UI_VERSION.startswith("@") or version == UI_VERSION
 
     def do_GET(self):
+        if self.path.startswith("/immich/"):
+            album = urllib.parse.urlsplit(self.path).path.removeprefix("/immich/")
+            if self.headers.get("Host") != "127.0.0.1:47821" or not album_id.fullmatch(album):
+                return self.respond(403, {})
+            try:
+                mime, photo = immich_photo(album)
+                self.send_response(200)
+                self.send_header("Content-Type", mime)
+                self.send_header("Cache-Control", "no-store")
+                self.end_headers()
+                self.wfile.write(photo)
+            except (OSError, ValueError, KeyError):
+                return self.respond(503, {})
+            return
         if self.path.startswith("/img/"):
             return self.image(self.path[5:])
         if self.allowed() and self.path == "/health":

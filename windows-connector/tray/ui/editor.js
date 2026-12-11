@@ -29,7 +29,7 @@ const DOMAIN_NAMES = {
   vacuum: "청소기", humidifier: "가습기", siren: "사이렌",
 };
 
-const METRICS = {cpu:"CPU", gpu:"GPU", ram:"RAM", fps:"FPS", system:"PC 성능 통합", clock:"시계", date:"날짜"};
+const METRICS = {cpu:"CPU", gpu:"GPU", ram:"RAM", fps:"FPS", system:"PC 성능 통합", clock:"시계", date:"날짜", calendar:"시계·날짜"};
 const readOnly = (action) => ["sensor", "weather", "metric"].includes(action.type);
 let layout = null;
 let hubImages = new Set();
@@ -76,7 +76,7 @@ const needsHubUpdate = () => layout && hubDeckSchema !== null && layout.version 
 
 function markDirty() {
   dirty = true;
-  layout.version = layout.pages.some((p) => p.id.startsWith("page-")) ? 3 : layout.pages.some((p) => p.keys.some((k) => k.width || k.height || k.appearance || readOnly(k.action))) ? 2 : 1;
+  layout.version = layout.pages.some((p) => p.id.startsWith("page-")) ? 3 : layout.pages.some((p) => p.keys.some((k) => k.width || k.height || k.appearance || ["photo","immich"].includes(k.action.type) || readOnly(k.action))) ? 2 : 1;
   $("save").disabled = !connected || needsHubUpdate();
   say(needsHubUpdate() ? "2호기 수신기를 업데이트해 주세요" : "저장하지 않은 변경이 있어요");
 }
@@ -112,7 +112,7 @@ async function load() {
 }
 
 // ---------- 그리드 / grid ----------
-const smartHomeActions = new Set(["none", "ha", "sensor", "weather", "clock", "date"]);
+const smartHomeActions = new Set(["none", "ha", "sensor", "weather", "clock", "date", "calendar", "photo", "immich"]);
 const canAddAction = (kind) => pageId !== "home" || smartHomeActions.has(kind);
 
 function renderWidgetCatalog() {
@@ -297,18 +297,19 @@ function fitGrid() {
 }
 
 const fonts = {pretendard:"Pretendard, sans-serif", sans:"sans-serif", mono:"monospace", noto_sans_kr:'"Noto Sans CJK KR", "Noto Sans KR", sans-serif', noto_serif_kr:'"Noto Serif CJK KR", "Noto Serif KR", serif', noto_mono_kr:'"Noto Sans Mono CJK KR", "Noto Sans Mono CJK KR", monospace', jua:"Jua, sans-serif", gaegu:"Gaegu, sans-serif", dongle:"Dongle, sans-serif"};
-const styles = ["caption","shape","border","transparent","font","size","bold","color"];
+const styles = ["caption","shape","border","transparent","font","size","bold","color","caption_background","caption_opacity","caption_shape"];
 function appearance(key) {
-  return key.appearance || {caption:key.image ? (key.show_label ? "below" : "hidden") : "inside", shape:"rounded", border:false, transparent:false, font:"pretendard", size:17, bold:true, color:"#191f28"};
+  return {caption_background:"#191f28",caption_opacity:0,caption_shape:"rounded",caption:key.image ? (key.show_label ? "below" : "hidden") : "inside", shape:"rounded", border:false, transparent:false, font:"pretendard", size:14, bold:false, color:"#191f28", ...key.appearance};
 }
 for (const name of styles) {
   $("style-" + name).onchange = () => {
     const key = sel();
     if (!key) return;
     const input = $("style-" + name);
-    const value = input.type === "checkbox" ? input.checked : input.type === "number" ? Math.max(12, Math.min(36, Number(input.value))) : input.value;
+    const value = input.type === "checkbox" ? input.checked : input.type === "number" ? Math.max(Number(input.min), Math.min(Number(input.max), Math.round(Number(input.value)))) : input.value;
     key.appearance = { ...appearance(key), [name]: value };
     if (input.type === "number") input.value = value;
+    $("caption-background-fields").hidden = key.appearance.caption !== "inside";
     markDirty();
     renderGrid();
   };
@@ -366,6 +367,7 @@ function renderHaCatalog() {
   const home = pageId === "home";
   $("ha-catalog").hidden = !home;
   $("widgets").hidden = home;
+  $("home-extra").hidden = !home;
   if (!home) return;
   const terms = $("ha-catalog-search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const list = $("ha-catalog-items");
@@ -409,6 +411,14 @@ function renderHaCatalog() {
   $("ha-catalog-status").textContent = count ? `${count}개 · 불러온 시점의 상태` : entities.length ? "표시할 기기가 없습니다." : haCatalogStatus;
 }
 $("ha-catalog-search").oninput = renderHaCatalog;
+for (const button of $("home-extra").querySelectorAll("[data-kind]")) {
+  button.onclick = () => {
+    selectedEntity = null;
+    selectedWidget = button.dataset.kind;
+    say("배치할 빈 칸을 눌러 주세요");
+  };
+  button.ondragstart = (event) => event.dataTransfer.setData("application/x-toss-widget", button.dataset.kind);
+}
 
 function placeEntity(id, slot) {
   const entity = entities.find((e) => e.entity_id === id && homeDomains.some(([, domains]) => domains.includes(e.domain)));
@@ -426,7 +436,7 @@ function placeEntity(id, slot) {
   renderHaCatalog();
 }
 
-const preferredWidgetWidths = { weather: 2, system: 4 };
+const preferredWidgetWidths = { weather: 2, system: 4, photo: 2, immich: 2, calendar: 2 };
 
 function placeWidget(kind, slot) {
   if (!kind || !layout || !canAddAction(kind)) return;
@@ -439,16 +449,18 @@ function placeWidget(kind, slot) {
   const available = Math.min(preferred, p.columns - slot % p.columns);
   for (let width = available; width > 0; width--) {
     const footprint = width > 1 ? { width } : {};
+    if (["photo","immich"].includes(kind) && fits([...p.keys, { slot, ...footprint, height:2 }], p.columns, p.rows)) footprint.height = 2;
     if (!fits([...p.keys, { slot, ...footprint }], p.columns, p.rows)) continue;
     addKey(slot, footprint);
     setAction(kind);
+    if (kind === "photo") $("image-input").click();
     if (width < preferred && !needsHubUpdate()) say(`공간에 맞춰 ${width}×1로 놓았어요 (권장 ${preferred}×1)`);
     return true;
   }
   say("빈 칸에 위젯을 놓아 주세요", true);
 }
 
-const samples = {none:"＋", run:"▣", ha:"켜짐", sensor:"24.3 °C", weather:"맑음 · 19 °C", cpu:"24%", gpu:"56%", ram:"62%", fps:"120 FPS", system:"CPU 24% · GPU 56%\nRAM 62% · FPS 120", clock:"13:57", date:"12.11"};
+const samples = {none:"＋", run:"▣", ha:"켜짐", sensor:"24.3 °C", weather:"맑음 · 19 °C", cpu:"24%", gpu:"56%", ram:"62%", fps:"120 FPS", system:"CPU 24% · GPU 56%\nRAM 62% · FPS 120", clock:"13:57", date:"12.11", photo:"▧", calendar:"13:57 · 12.11"};
 for (const widget of $("widgets").querySelectorAll("[data-widget]")) {
   const thumbnail = document.createElement("span");
   thumbnail.className = "widget-thumbnail";
@@ -588,6 +600,7 @@ async function renderGrid() {
     cap.className = "cap";
     if (key) {
       box.classList.add("key");
+      box.classList.toggle("photo-widget", key.action.type === "photo");
       box.classList.toggle("sel", key.id === selId);
       box.draggable = true;
       box.dataset.key = key.id;
@@ -659,6 +672,9 @@ async function renderGrid() {
           const caption = document.createElement("span");
           caption.className = key.image || readOnly(key.action) ? "inside-caption overlay" : "inside-caption";
           caption.textContent = key.label;
+          const alpha = Math.round(look.caption_opacity * 255 / 100).toString(16).padStart(2, "0");
+          caption.style.backgroundColor = look.caption_background + alpha;
+          caption.style.borderRadius = look.caption_shape === "circle" ? "999px" : look.caption_shape === "none" ? "0" : "6px";
           box.append(caption);
         }
         for (const caption of [cap, box.querySelector(".inside-caption")].filter(Boolean)) {
@@ -759,6 +775,7 @@ async function selectKey(id) {
   $("widget-width").value = key.width || 1;
   $("widget-height").value = key.height || 1;
   $("label").value = key.label;
+  $("caption-background-fields").hidden = appearance(key).caption !== "inside";
   for (const [name, value] of Object.entries(appearance(key))) {
     const input = $("style-" + name);
     if (input.type === "checkbox") input.checked = value;
@@ -807,6 +824,7 @@ function renderSwatches() {
 function actionKind(a) {
   if (!a || a.type === "none") return "none";
   if (a.type === "metric") return a.metric;
+  if (["photo","immich"].includes(a.type)) return a.type;
   if (["ha", "sensor", "weather", "hotkey"].includes(a.type)) return a.type;
   const k = a.action.kind;
   return { run: "run", media_key: "media", volume: "volume", sleep: "sleep", lock: "lock" }[k] || "none";
@@ -819,7 +837,9 @@ function renderAction() {
     option.hidden = !canAddAction(option.value) && option.value !== kind;
   }
   $("act").value = kind;
-  $("appearance").hidden = readOnly(key.action);
+  $("appearance").hidden = readOnly(key.action) || kind === "immich";
+  $("f-immich").hidden = kind !== "immich";
+  if (kind === "immich") $("immich-album").value = key.action.album;
   for (const f of ["run", "media", "volume", "ha", "hotkey"]) $("f-" + f).hidden = kind !== f && !(f === "ha" && ["sensor", "weather"].includes(kind));
   if (kind === "run") {
     const p = progs[key.id] || { program: "", args: [] };
@@ -840,6 +860,8 @@ function setAction(kind) {
   const control = entities.find((e) => SERVICES[e.domain]);
   if (["sensor", "weather"].includes(kind) && !sensor) { renderAction(); return say("Home Assistant 센서를 먼저 불러와 주세요", true); }
   key.action = METRICS[kind] ? { type: "metric", metric: kind } : {
+    photo: { type:"photo" },
+    immich: { type:"immich", album:"" },
     weather: sensor ? { type: "weather", entity_id: sensor.entity_id } : { type: "none" },
     sensor: sensor ? { type: "sensor", entity_id: sensor.entity_id } : { type: "none" },
     none: { type: "none" },
@@ -1362,4 +1384,24 @@ invoke("get_view").then((v) => setLink(v.status));
 
 $("connector-settings").onclick = () => {
   if (!dirty || window.confirm("저장하지 않은 변경이 있어요. 설정으로 이동할까요?")) window.location.assign("index.html");
+};
+
+
+$("immich-connect").onclick = async () => {
+  const key = sel();
+  if (!key || key.action.type !== "immich") return;
+  const url = $("immich-url").value.trim();
+  const apiKey = $("immich-key").value;
+  const album = $("immich-album").value.trim();
+  $("immich-key").value = "";
+  $("immich-connect").disabled = true;
+  try {
+    await invoke("configure_immich", {url, apiKey, album});
+    key.action.album = album;
+    if (!key.label) key.label = "Immich 앨범";
+    markDirty();
+    renderGrid();
+    say("앨범 접근 확인 완료 · 저장하면 2호기에 표시됩니다");
+  } catch (error) { say(String(error), true); }
+  finally { $("immich-connect").disabled = false; }
 };

@@ -30,7 +30,14 @@ Window {
         if (updateBadge) return version + " → v" + receiverUpdate.latest
         return receiverUpdate.status === "current" ? version + " · 최신 버전" : version
     }
-    HoverHandler { cursorShape: root.hub.external_mouse ? Qt.ArrowCursor : Qt.BlankCursor }
+    // Keep a cursor shape on the entire launcher, even before the first hover event.
+    MouseArea {
+        anchors.fill: parent
+        z: 1100
+        acceptedButtons: Qt.NoButton
+        hoverEnabled: true
+        cursorShape: root.hub.external_mouse === true ? Qt.ArrowCursor : Qt.BlankCursor
+    }
     readonly property bool volumeAvailable: pcConnected && !!hub.volume
     readonly property int pcVolume: volumeAvailable ? hub.volume.level : 0
     readonly property bool pcMuted: volumeAvailable && hub.volume.muted
@@ -157,7 +164,7 @@ Window {
     function notify(text) { volumeNotice = text; volumeNoticeTimer.restart() }
     function haOn(state) { return ["on", "open", "playing", "unlocked", "heat", "cool", "heat_cool", "auto", "cleaning"].indexOf(state) >= 0 }
     function pressHubKey(pageId, key) {
-        if (key.action && ["sensor", "weather", "metric"].includes(key.action.type)) return
+        if (key.action && ["sensor", "weather", "metric", "photo", "immich"].includes(key.action.type)) return
         const ha = key.action && key.action.type === "ha"
         const hotkey = key.action && key.action.type === "hotkey"
         if (key.action && (key.action.type === "pc" || key.action.type === "hotkey") && !pcConnected) { notify("PC 연결을 확인해 주세요"); return }
@@ -360,6 +367,8 @@ Window {
         readonly property string captionFont: !appearance || appearance.font === "pretendard" ? "Pretendard" : ({mono:"monospace", noto_sans_kr:"Noto Sans CJK KR", noto_serif_kr:"Noto Serif CJK KR", noto_mono_kr:"Noto Sans Mono CJK KR", jua:"Jua", gaegu:"Gaegu", dongle:"Dongle"})[appearance.font] || "sans-serif"
         readonly property bool expanded: spanX > 1 || spanY > 1
         readonly property bool isSensor: !!(key && key.action && ["sensor", "weather", "metric"].includes(key.action.type))
+        readonly property bool isPhoto: !!(key && key.action && ["photo", "immich"].includes(key.action.type))
+        readonly property bool isWeather: !!(key && key.action && key.action.type === "weather")
         readonly property bool isSystem: !!(key && key.action && key.action.type === "metric" && key.action.metric === "system")
         readonly property var metricPoints: key && key.action.type === "metric" ? (root.hub.metrics || []) : []
         readonly property string widgetSymbol: {
@@ -374,6 +383,7 @@ Window {
         readonly property string sensorValue: {
             if (key && key.action.type === "metric") {
                 const metric = key.action.metric
+                if (metric === "calendar") return Qt.formatTime(root.clock, "HH:mm") + "\n" + root.clock.toLocaleDateString(Qt.locale("ko_KR"), expanded ? "M월 d일 dddd" : "M월 d일")
                 if (metric === "clock") return Qt.formatTime(root.clock, "HH:mm")
                 if (metric === "date") return Qt.formatDate(root.clock, expanded ? "yyyy.MM.dd ddd" : "MM.dd")
                 const latest = root.pcConnected && metricPoints.length ? metricPoints[metricPoints.length - 1] : {}
@@ -399,7 +409,7 @@ Window {
             radius: hk.appearance ? (hk.appearance.shape === "circle" ? Math.min(width, height) / 2 : hk.appearance.shape === "none" ? 0 : 21) : hk.key && hk.key.image ? 0 : 21
             border.width: hk.appearance && hk.appearance.border ? 1 : 0
             border.color: "#d0d5dc"
-            color: hk.appearance ? (hk.appearance.transparent ? "transparent" : hk.key.bg || "white") : !hk.key ? "#e8edf3" : hk.key.image ? "transparent" : hk.lit ? "#3182f6" : (hk.key.bg || "white")
+            color: hk.appearance ? (hk.appearance.transparent ? "transparent" : hk.key.bg || "white") : hk.isWeather ? (hk.haState && hk.haState.state === "clear-night" ? "#e9e2fc" : hk.haState && ["rainy", "pouring"].includes(hk.haState.state) ? "#dcecff" : "#fff1cc") : hk.isSystem ? "#e9f1ff" : !hk.key ? "#e8edf3" : hk.key.image ? "transparent" : hk.lit ? "#3182f6" : (hk.key.bg || "white")
             scale: hk.key && root.pressedKey === hk.key.id ? 0.92 : 1
             Behavior on scale { NumberAnimation { duration: 90 } }
             opacity: hk.isHa && (!(root.hub.ha && root.hub.ha.ok) || (hk.key.image && !hk.lit)) ? 0.45 : 1
@@ -409,10 +419,12 @@ Window {
             Accessible.onPressAction: if (hk.key) root.pressHubKey(hk.pageId, hk.key)
             Image {
                 anchors.fill: parent
-                visible: !hk.isSensor && !!(hk.key && hk.key.image)
-                source: hk.key && hk.key.image ? "http://127.0.0.1:47821/img/" + hk.key.image : ""
+                visible: !hk.isSensor && !!(hk.key && (hk.key.image || hk.key.action.type === "immich"))
+                cache: !hk.isPhoto
+                source: hk.key && hk.key.action.type === "immich" && hk.key.action.album ? "http://127.0.0.1:47821/immich/" + hk.key.action.album + "?t=" + Math.floor(root.clock.getTime()/30000) : hk.key && hk.key.image ? "http://127.0.0.1:47821/img/" + hk.key.image : ""
                 asynchronous: true; smooth: true; mipmap: true
-                fillMode: Image.PreserveAspectFit
+                fillMode: hk.isPhoto ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+                clip: hk.isPhoto
             }
             Label {
                 anchors.centerIn: parent
@@ -478,24 +490,35 @@ Window {
                     }
                 }
             }
-            Label {
+            Rectangle {
                 anchors.horizontalCenter: parent.horizontalCenter
                 anchors.bottom: parent.bottom
                 anchors.bottomMargin: 6
-                width: parent.width - 12
-                visible: !!hk.appearance && hk.appearance.caption === "inside"
-                text: hk.key ? hk.key.label : ""
-                horizontalAlignment: Text.AlignHCenter
-                elide: Text.ElideRight
-                font.family: hk.captionFont
-                font.pixelSize: hk.appearance ? hk.appearance.size : 17
-                font.bold: hk.appearance ? hk.appearance.bold : true
-                color: hk.appearance ? hk.appearance.color : "#191f28"
+                width: Math.min(parent.width - 12, insideCaption.implicitWidth + 16)
+                height: insideCaption.implicitHeight + 8
+                visible: !!hk.appearance && hk.appearance.caption === "inside" && insideCaption.text.length > 0
+                radius: !hk.appearance || hk.appearance.caption_shape === "rounded" || !hk.appearance.caption_shape ? 6 : hk.appearance.caption_shape === "circle" ? height / 2 : 0
+                color: {
+                    const base = Qt.color(hk.appearance && hk.appearance.caption_background || "#191f28")
+                    return Qt.rgba(base.r, base.g, base.b, (hk.appearance && hk.appearance.caption_opacity || 0) / 100)
+                }
+                Label {
+                    id: insideCaption
+                    anchors.centerIn: parent
+                    width: Math.max(0, parent.width - 12)
+                    text: hk.key ? hk.key.label : ""
+                    horizontalAlignment: Text.AlignHCenter
+                    elide: Text.ElideRight
+                    font.family: hk.captionFont
+                    font.pixelSize: hk.appearance ? hk.appearance.size : 14
+                    font.bold: hk.appearance ? hk.appearance.bold : false
+                    color: hk.appearance ? hk.appearance.color : "#191f28"
+                }
             }
             // 스마트홈 페이지에서는 위의 스와이프 영역이 탭을 넘겨준다 / On the smart home page the swipe area forwards taps
             MouseArea {
                 anchors.fill: parent
-                enabled: !!hk.key && !hk.isSensor
+                enabled: !!hk.key && !hk.isSensor && !hk.isPhoto
                 onPressAndHold: { hk.held = true; root.notify("버튼은 PC 커넥터의 '덱 편집'에서 바꿀 수 있어요") }
                 onClicked: {
                     if (hk.held) { hk.held = false; return }
@@ -510,7 +533,7 @@ Window {
             text: hk.key ? hk.key.label : ""
             horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
             font.family: hk.captionFont
-            font.pixelSize: hk.appearance ? hk.appearance.size : 17
+            font.pixelSize: hk.appearance ? hk.appearance.size : 14
             font.bold: hk.appearance ? hk.appearance.bold : false
             color: hk.appearance ? hk.appearance.color : "#4e5968"
         }

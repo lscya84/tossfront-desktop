@@ -105,6 +105,10 @@
           <p id="ha-catalog-status" role="status"></p>
           <div id="ha-catalog-items"></div>
         </section>
+        <div id="home-extra" class="row" hidden>
+          <button type="button" draggable="true" data-kind="immich">Immich 앨범</button><button type="button" draggable="true" data-kind="photo">사진</button>
+          <button type="button" draggable="true" data-kind="calendar">시계·날짜</button>
+        </div>
         <div id="widgets" aria-label="끌어서 추가할 위젯">
           <section class="widget-group">
             <h3>PC 성능</h3>
@@ -129,7 +133,7 @@
             <div class="widget-options">
               <button type="button" draggable="true" data-widget="none">기본 버튼</button>
               <button type="button" draggable="true" data-widget="run">PC 프로그램</button>
-              <button type="button" draggable="true" data-widget="clock">시계</button>
+              <button type="button" draggable="true" data-widget="photo">사진</button><button type="button" draggable="true" data-widget="calendar">시계·날짜</button><button type="button" draggable="true" data-widget="clock">시계</button>
               <button type="button" draggable="true" data-widget="date">날짜</button>
             </div>
           </section>
@@ -163,6 +167,11 @@
           <label class="row">글자 크기<input id="style-size" type="number" min="12" max="36"></label>
           <label class="row">굵게<input id="style-bold" type="checkbox"></label>
           <label class="row">글자 색<input id="style-color" type="color"></label>
+          <div id="caption-background-fields" class="fields">
+            <label class="row">캡션 배경 모양<select id="style-caption_shape"><option value="rounded">둥근 라벨</option><option value="none">사각 라벨</option><option value="circle">알약형</option></select></label>
+            <label class="row">캡션 배경색<input id="style-caption_background" type="color"></label>
+            <label class="row">배경 불투명도 %<input id="style-caption_opacity" type="number" min="0" max="100"></label>
+          </div>
         </section>
 
         <section class="card">
@@ -175,10 +184,16 @@
               <option value="volume">볼륨</option>
               <option value="sleep">PC 절전</option>
               <option value="lock">PC 잠금</option>
-              <option value="system">PC 성능 통합</option><option value="clock">시계</option><option value="date">날짜</option><option value="weather">날씨</option><option value="cpu">CPU</option><option value="gpu">GPU</option><option value="ram">RAM</option><option value="fps">FPS</option><option value="sensor">센서 값 표시</option>
+              <option value="immich">Immich 앨범</option><option value="photo">사진</option><option value="calendar">시계·날짜</option><option value="system">PC 성능 통합</option><option value="clock">시계</option><option value="date">날짜</option><option value="weather">날씨</option><option value="cpu">CPU</option><option value="gpu">GPU</option><option value="ram">RAM</option><option value="fps">FPS</option><option value="sensor">센서 값 표시</option>
               <option value="ha">스마트홈</option>
             </select>
           </label>
+          <div id="f-immich" class="fields" hidden>
+            <input id="immich-url" type="url" placeholder="Immich HTTPS 서버 주소">
+            <input id="immich-key" type="password" placeholder="Immich 읽기 전용 API 키" autocomplete="off">
+            <input id="immich-album" placeholder="앨범 ID" maxlength="36">
+            <button id="immich-connect">연결 확인</button>
+          </div>
           <div id="f-hotkey" class="fields" hidden>
             <label class="row">키 조합 <input id="shortcut" placeholder="예: C 또는 Ctrl+Shift+F1" maxlength="40" spellcheck="false"></label>
           </div>

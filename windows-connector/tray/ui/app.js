@@ -70,6 +70,7 @@ async function installUpdate() {
   updating = true;
   b.disabled = true;
   $("update-result").textContent = "";
+  $("update-result").hidden = true;
   b.textContent = "확인 및 설치 준비 중…";
   try {
     const started = await invoke("update_check");
@@ -77,6 +78,7 @@ async function installUpdate() {
   } catch (error) {
     b.textContent = "업데이트 다시 확인";
     $("update-result").textContent = String(error);
+    $("update-result").hidden = false;
   } finally {
     updating = false;
     b.disabled = false;
