@@ -139,7 +139,7 @@ impl HaConfig {
         let raw: Vec<RawState> = self.get("/api/states")?.into_json()?;
         Ok(raw
             .into_iter()
-            .filter(|s| wanted.binary_search(&s.entity_id).is_ok())
+            .filter(|s| s.entity_id == "sun.sun" || wanted.binary_search(&s.entity_id).is_ok())
             .map(|s| {
                 let name = s.attributes.friendly_name.unwrap_or_else(|| s.entity_id.clone());
                 (

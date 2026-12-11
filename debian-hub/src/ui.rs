@@ -14,6 +14,7 @@ pub const LAUNCHER: &str = include_str!("../../Main.qml");
 pub fn write_weather_assets(directory: &Path) -> Result<()> {
     for (name, bytes) in [
         ("sunny.gif", &include_bytes!("../../assets/weather/sunny.gif")[..]),
+        ("clear-night.gif", &include_bytes!("../../assets/weather/clear-night.gif")[..]),
         ("cloudy.gif", &include_bytes!("../../assets/weather/cloudy.gif")[..]),
         ("rain.gif", &include_bytes!("../../assets/weather/rain.gif")[..]),
         ("snow.gif", &include_bytes!("../../assets/weather/snow.gif")[..]),

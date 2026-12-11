@@ -370,6 +370,15 @@ Window {
         readonly property bool isSensor: !!(key && key.action && ["sensor", "weather", "metric"].includes(key.action.type))
         readonly property bool isPhoto: !!(key && key.action && ["photo", "immich"].includes(key.action.type))
         readonly property bool isWeather: !!(key && key.action && key.action.type === "weather")
+        readonly property string weatherCondition: {
+            const ha = root.hub.ha
+            if (!isWeather || !ha || !ha.ok || !haState) return ""
+            const sun = ha.states && ha.states["sun.sun"]
+            return haState.state === "sunny" && sun && sun.state === "below_horizon" ? "clear-night" : haState.state
+        }
+        readonly property bool weatherAtNight: weatherCondition === "clear-night"
+            || !!(root.hub.ha && root.hub.ha.ok && root.hub.ha.states
+                && root.hub.ha.states["sun.sun"] && root.hub.ha.states["sun.sun"].state === "below_horizon")
         readonly property bool isSystem: !!(key && key.action && key.action.type === "metric" && key.action.metric === "system")
         readonly property var metricPoints: key && key.action.type === "metric" ? (root.hub.metrics || []) : []
         readonly property string widgetSymbol: {
@@ -426,10 +435,11 @@ Window {
                     id: weatherFilm
                     anchors.fill: parent
                     anchors.margins: -2
-                    readonly property string condition: root.hub.ha && root.hub.ha.ok && hk.haState ? hk.haState.state : ""
+                    readonly property string condition: hk.weatherCondition
                     source: {
                         if (!hk.isWeather) return ""
                         if (condition === "sunny") return "sunny.gif"
+                        if (condition === "clear-night") return "clear-night.gif"
                         if (["cloudy", "partlycloudy", "fog"].includes(condition)) return "cloudy.gif"
                         if (["rainy", "pouring", "lightning-rainy", "lightning"].includes(condition)) return "rain.gif"
                         if (["snowy", "snowy-rainy", "hail"].includes(condition)) return "snow.gif"
@@ -447,8 +457,8 @@ Window {
                 visible: weatherFilm.visible
                 gradient: Gradient {
                     orientation: Gradient.Horizontal
-                    GradientStop { position: 0; color: "#b0101928" }
-                    GradientStop { position: 1; color: "#10101928" }
+                    GradientStop { position: 0; color: hk.weatherAtNight ? "#ce101928" : "#a0101928" }
+                    GradientStop { position: 1; color: hk.weatherAtNight ? "#55101928" : "#00101928" }
                 }
             }
             // Qt Quick's software backend only supports rectangular Item clipping.
@@ -506,7 +516,7 @@ Window {
                 }
                 Label {
                     width: parent.width
-                    text: hk.haState && root.hub.ha && root.hub.ha.ok ? root.weatherName(hk.haState.state) : "날씨 정보 없음"
+                    text: root.weatherName(hk.weatherCondition)
                     color: weatherFilm.visible ? "#eef3fb" : "#4e5968"
                     font.pixelSize: Math.max(10, Math.min(23, parent.parent.height * .16))
                     elide: Text.ElideRight
