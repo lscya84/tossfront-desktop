@@ -66,3 +66,9 @@
 - 수신기는 이전 실행 파일을 `tossfront-hub.prev`, 기존 덱 배치를
   `layout.json.<이전 버전>`에 보존합니다. `tossfront-hub rollback`으로 이전 묶음을
   복구하고, PC는 이전에 검증한 MSI로 복구합니다.
+
+### Home Assistant 조도 자동 밝기
+
+2호기 **설정 → 디스플레이**에서 Home Assistant에 등록된 조도 센서(lx)를 선택하거나 자동 밝기를 끕니다. 선택한 센서의 값이 없거나 연결이 끊기면 마지막 밝기를 유지합니다. HA 연결 설정은 기존 토스 커넥터의 설정을 사용합니다.
+
+백라이트 속성에 화면 세션 사용자의 쓰기 권한이 필요합니다. 2호기 운영자만 해당 장치의 `/sys/class/backlight/backlight/brightness` 한 곳에 쓰기 권한을 부여하세요. 센서 선택과 사용 여부는 `~/.config/tossfront-hub/auto-brightness.json`에 저장됩니다.

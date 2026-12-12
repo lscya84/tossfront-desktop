@@ -77,6 +77,7 @@ Window {
     Timer { id: volumeConfirm; interval: 4000; onTriggered: root.rejectVolume() }
     property string volumeNotice: ""
     Timer { id: volumeNoticeTimer; interval: 3000; onTriggered: root.volumeNotice = "" }
+    readonly property var autoBrightness: hub.auto_brightness || ({entity: "", sensors: [], status: "off"})
     property bool hubReady: false
     property bool updateApplying: false
     readonly property string footerNotice: volumeNotice || (updateApplying ? "업데이트 적용 중" : hub.update_notice || "")
@@ -108,6 +109,9 @@ Window {
                 updateApplying = req.status === 409
                 const ok = req.status === 200
                 applyHubState(ok ? JSON.parse(req.responseText) : ({connected: [], items: []}), ok)
+            } else if (path === "/auto-brightness") {
+                if (req.status !== 200) root.notify("조도 센서 설정을 저장하지 못했어요")
+                hubCall("/state")
             } else if (path === "/volume" && req.status !== 200) {
                 if (levelCommand) {
                     if (commandSeq === volumeCommandSeq && pendingVolume >= 0) rejectVolume()
@@ -953,7 +957,7 @@ Window {
                 }
             }
             Repeater {
-                model: root.page === "설정" ? [{n:"PC 연결", d:root.pcConnected ? "연결됨" : "연결 대기"}, {n:"네트워크", d:"Wi-Fi · 이더넷"}, {n:"블루투스",d:"기기 연결"},{n:"디스플레이",d:"밝기 · 회전"},{n:"글꼴",d:"프리텐다드"},{n:"글자 크기",d:"미리보기"},{n:"사운드",d:"출력 · 입력"}] : []
+                model: root.page === "설정" ? [{n:"PC 연결", d:root.pcConnected ? "연결됨" : "연결 대기"}, {n:"네트워크", d:"Wi-Fi · 이더넷"}, {n:"블루투스",d:"기기 연결"},{n:"디스플레이",d:"자동 밝기"},{n:"글꼴",d:"프리텐다드"},{n:"글자 크기",d:"미리보기"},{n:"사운드",d:"출력 · 입력"}] : []
                 delegate: RowButton {
                     required property var modelData
                     label: modelData.n; detail: modelData.d
@@ -961,7 +965,31 @@ Window {
                 }
             }
             Label {
-                visible: root.page !== "" && root.page !== "설정" && root.page !== "글자 크기" && root.page !== "PC 연결"
+                visible: root.page === "디스플레이"
+                width: parent.width
+                wrapMode: Text.WordWrap
+                font.pixelSize: 24
+                text: root.autoBrightness.status === "permission" ? "화면 밝기 제어 권한이 필요해요"
+                    : root.autoBrightness.status === "waiting" ? "선택한 센서의 조도값을 기다리는 중이에요"
+                    : root.autoBrightness.status === "active" ? "현재 조도 " + root.autoBrightness.lux + " lx"
+                    : root.autoBrightness.sensors.length ? "자동 밝기에 사용할 센서를 선택하세요" : "Home Assistant 조도 센서를 불러오지 못했어요"
+            }
+            RowButton {
+                visible: root.page === "디스플레이" && !!root.autoBrightness.entity
+                label: "자동 밝기 끄기"
+                onActivated: root.hubCall("/auto-brightness", {entity: ""})
+            }
+            Repeater {
+                model: root.page === "디스플레이" ? root.autoBrightness.sensors : []
+                delegate: RowButton {
+                    required property var modelData
+                    label: modelData.name
+                    detail: root.autoBrightness.entity === modelData.id ? "선택됨" : ""
+                    onActivated: root.hubCall("/auto-brightness", {entity: modelData.id})
+                }
+            }
+            Label {
+                visible: root.page !== "" && root.page !== "설정" && root.page !== "글자 크기" && root.page !== "PC 연결" && root.page !== "디스플레이"
                 text: root.page === "글꼴" ? "현재 런처 글꼴: 프리텐다드" : "이 설정의 제어 기능은 아직 연결되지 않았어요."
                 font.pixelSize: 25; wrapMode: Text.WordWrap; width: parent.width
             }

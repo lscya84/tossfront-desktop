@@ -1,6 +1,8 @@
 """Loopback-only UI adapter for the new hub's local control socket."""
 import base64
 import json
+import math
+import tempfile
 import os
 import socket
 import subprocess
@@ -243,6 +245,81 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
+def config_directory():
+    return Path(os.environ.get("TOSSFRONT_HUB_HOME") or
+                (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "tossfront-hub"))
+
+BACKLIGHT = Path("/sys/class/backlight/backlight")
+auto_lock = threading.Lock()
+auto_wake = threading.Event()
+auto_state = {"entity": "", "sensors": [], "lux": None, "status": "off"}
+
+def lux_sensors(states):
+    return sorted(({"id": item["entity_id"],
+                    "name": item["attributes"].get("friendly_name") or item["entity_id"],
+                    "state": item["state"]}
+                   for item in states if item["entity_id"].startswith("sensor.")
+                   and str(item["attributes"].get("unit_of_measurement") or "").lower() in ("lx", "lux")),
+                  key=lambda item: (item["name"], item["id"]))
+
+def brightness_target(lux, maximum):
+    if not math.isfinite(lux) or lux < 0 or maximum < 1:
+        raise ValueError("invalid brightness input")
+    ratio = 0.18 + 0.62 * min(1, math.log1p(lux / 8) / math.log1p(500 / 8))
+    return max(1, round(maximum * ratio))
+
+def auto_refresh():
+    directory = config_directory()
+    while True:
+        auto_wake.clear()
+        try:
+            settings = json.loads((directory / "ha.json").read_text())
+            url = settings["url"].rstrip("/")
+            if urllib.parse.urlsplit(url).scheme not in ("http", "https"):
+                raise ValueError("invalid HA URL")
+            token = (directory / "ha-token").read_text().strip()
+            req = urllib.request.Request(url + "/api/states", headers={"Authorization": "Bearer " + token})
+            with urllib.request.build_opener(NoRedirect).open(req, timeout=5) as response:
+                sensors = lux_sensors(json.load(response))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            sensors = None
+        with auto_lock:
+            selected = auto_state["entity"]
+            if sensors is not None:
+                auto_state["sensors"] = [{"id": item["id"], "name": item["name"]} for item in sensors]
+            auto_state.update(lux=None, status="off" if not selected else "waiting")
+            if selected and sensors is not None:
+                reading = next((item["state"] for item in sensors if item["id"] == selected), None)
+                try:
+                    lux = float(reading)
+                    maximum = int((BACKLIGHT / "max_brightness").read_text())
+                    target = brightness_target(lux, maximum)
+                except (OSError, ValueError, TypeError):
+                    pass  # Leave physical brightness unchanged on stale or invalid readings.
+                else:
+                    try:
+                        path = BACKLIGHT / "brightness"
+                        if not os.access(path, os.W_OK):
+                            raise PermissionError()
+                        if abs(int(path.read_text()) - target) >= max(1, round(maximum * 0.03)):
+                            path.write_text(str(target))
+                        auto_state.update(lux=lux, status="active")
+                    except (OSError, ValueError):
+                        auto_state.update(lux=lux, status="permission")
+        auto_wake.wait(45)
+
+def auto_select(entity):
+    with auto_lock:
+        if not isinstance(entity, str) or (entity and not any(item["id"] == entity for item in auto_state["sensors"])):
+            return False
+        directory = config_directory()
+        with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as temp:
+            json.dump({"entity": entity}, temp)
+        os.replace(temp.name, directory / "auto-brightness.json")
+        auto_state.update(entity=entity, lux=None, status="waiting" if entity else "off")
+    auto_wake.set()
+    return True
+
 immich_cache = {}
 immich_lock = threading.Lock()
 album_id = re.compile(r"[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}")
@@ -369,6 +446,8 @@ class Handler(BaseHTTPRequestHandler):
             value["wifi"] = any((d / "carrier").read_text().strip() == "1" for d in Path("/sys/class/net").glob("wl*") if (d / "operstate").read_text().strip() == "up")
             value["bluetooth"] = any(Path("/sys/class/bluetooth").glob("hci*"))
             value["external_mouse"] = external_mouse()
+            with auto_lock:
+                value["auto_brightness"] = dict(auto_state)
             self.respond(200,value)
             if self.headers.get("X-Toss-Screen") == "qml" and not self.server.screen_seen.is_set():
                 self.server.screen_seen.set()
@@ -377,11 +456,18 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(503,{})
 
     def do_POST(self):
-        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/update-install","/press","/power"):
+        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/update-install","/press","/power","/auto-brightness"):
             return self.respond(403,{})
         try:
             if not self.matching_version():
                 return self.respond(409, {"error": "업데이트 적용 중"})
+            if self.path == "/auto-brightness":
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 1 <= size <= 256:
+                    return self.respond(400, {})
+                data = json.loads(self.rfile.read(size))
+                ok = isinstance(data, dict) and auto_select(data.get("entity"))
+                return self.respond(200 if ok else 400, {"ok": ok})
             if self.path == "/power":
                 size = int(self.headers.get("Content-Length","0"))
                 if not 1 <= size <= 64:
@@ -477,6 +563,13 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(503,{})
 
 if __name__ == "__main__":
+    try:
+        entity = json.loads((config_directory() / "auto-brightness.json").read_text()).get("entity", "")
+        if isinstance(entity, str):
+            auto_state["entity"] = entity
+    except (OSError, ValueError, AttributeError):
+        pass
+    threading.Thread(target=auto_refresh, daemon=True).start()
     threading.Thread(target=watch,daemon=True).start()
     # 버튼 이미지 여러 장을 동시에 받도록 스레드 서버 / Threaded so several key images load at once
     with ThreadingHTTPServer(ADDRESS, Handler) as server:
