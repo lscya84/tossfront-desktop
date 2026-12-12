@@ -284,7 +284,7 @@ def auto_refresh():
         except (OSError, ValueError, KeyError, TypeError, AttributeError):
             sensors = None
         with auto_lock:
-            selected = auto_state["entity"]
+            selected = auto_state["entity"] if auto_state.get("enabled") else ""
             if sensors is not None:
                 auto_state["sensors"] = [{"id": item["id"], "name": item["name"]} for item in sensors]
             auto_state.update(lux=None, status="off" if not selected else "waiting")
@@ -308,17 +308,38 @@ def auto_refresh():
                         auto_state.update(lux=lux, status="permission")
         auto_wake.wait(45)
 
-def auto_select(entity):
+def brightness_settings(data):
     with auto_lock:
-        if not isinstance(entity, str) or (entity and not any(item["id"] == entity for item in auto_state["sensors"])):
+        if not isinstance(data, dict):
+            return False
+        if set(data) == {"level"}:
+            level = data["level"]
+            if auto_state.get("enabled") or type(level) is not int or not 0 <= level <= 100:
+                return False
+            maximum = int((BACKLIGHT / "max_brightness").read_text())
+            (BACKLIGHT / "brightness").write_text(str(max(1, round(maximum * (0.10 + 0.90 * level / 100)))))
+            return True
+        if set(data) != {"enabled"} or type(data["enabled"]) is not bool:
+            return False
+        entity = auto_state["entity"]
+        enabled = data["enabled"]
+        if enabled and not entity:
             return False
         directory = config_directory()
         with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as temp:
-            json.dump({"entity": entity}, temp)
+            json.dump({"entity": entity, "enabled": enabled}, temp)
         os.replace(temp.name, directory / "auto-brightness.json")
-        auto_state.update(entity=entity, lux=None, status="waiting" if entity else "off")
+        auto_state.update(enabled=enabled, lux=None, status="waiting" if enabled else "off")
     auto_wake.set()
     return True
+
+def current_brightness():
+    try:
+        maximum = int((BACKLIGHT / "max_brightness").read_text())
+        level = int((BACKLIGHT / "brightness").read_text())
+        return min(100, max(0, round((level / maximum - 0.10) / 0.90 * 100)))
+    except (OSError, ValueError, ZeroDivisionError):
+        return None
 
 immich_cache = {}
 immich_lock = threading.Lock()
@@ -447,7 +468,7 @@ class Handler(BaseHTTPRequestHandler):
             value["bluetooth"] = any(Path("/sys/class/bluetooth").glob("hci*"))
             value["external_mouse"] = external_mouse()
             with auto_lock:
-                value["auto_brightness"] = dict(auto_state)
+                value["auto_brightness"] = {**auto_state, "level": current_brightness()}
             self.respond(200,value)
             if self.headers.get("X-Toss-Screen") == "qml" and not self.server.screen_seen.is_set():
                 self.server.screen_seen.set()
@@ -466,7 +487,7 @@ class Handler(BaseHTTPRequestHandler):
                 if not 1 <= size <= 256:
                     return self.respond(400, {})
                 data = json.loads(self.rfile.read(size))
-                ok = isinstance(data, dict) and auto_select(data.get("entity"))
+                ok = brightness_settings(data)
                 return self.respond(200 if ok else 400, {"ok": ok})
             if self.path == "/power":
                 size = int(self.headers.get("Content-Length","0"))
@@ -564,9 +585,10 @@ class Handler(BaseHTTPRequestHandler):
 
 if __name__ == "__main__":
     try:
-        entity = json.loads((config_directory() / "auto-brightness.json").read_text()).get("entity", "")
+        settings = json.loads((config_directory() / "auto-brightness.json").read_text())
+        entity = settings.get("entity", "")
         if isinstance(entity, str):
-            auto_state["entity"] = entity
+            auto_state.update(entity=entity, enabled=bool(entity) and settings.get("enabled", True) is True)
     except (OSError, ValueError, AttributeError):
         pass
     threading.Thread(target=auto_refresh, daemon=True).start()

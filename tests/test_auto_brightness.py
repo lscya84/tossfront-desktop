@@ -22,12 +22,15 @@ class AutoBrightnessTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             hub_ui.brightness_target(float("nan"), 255)
 
-    def test_select_only_listed_sensor_and_persist_off(self):
-        with tempfile.TemporaryDirectory() as folder, patch.object(hub_ui, "config_directory", return_value=Path(folder)), patch.object(hub_ui, "auto_state", {"sensors": [{"id": "sensor.study"}]}):
-            file = Path(folder) / "auto-brightness.json"
-            self.assertFalse(hub_ui.auto_select("light.study"))
-            self.assertFalse(file.exists())
-            self.assertTrue(hub_ui.auto_select("sensor.study"))
-            self.assertEqual(json.loads(file.read_text()), {"entity": "sensor.study"})
-            self.assertTrue(hub_ui.auto_select(""))
-            self.assertEqual(json.loads(file.read_text()), {"entity": ""})
+    def test_toggle_keeps_the_selected_sensor_and_manual_level(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder)
+            (path / "max_brightness").write_text("255")
+            with patch.object(hub_ui, "config_directory", return_value=path), patch.object(hub_ui, "BACKLIGHT", path), patch.object(hub_ui, "auto_state", {"entity": "sensor.study", "enabled": True}):
+                self.assertFalse(hub_ui.brightness_settings({"level": 20}))
+                self.assertTrue(hub_ui.brightness_settings({"enabled": False}))
+                self.assertEqual(json.loads((path / "auto-brightness.json").read_text()), {"entity": "sensor.study", "enabled": False})
+                self.assertTrue(hub_ui.brightness_settings({"level": 50}))
+                self.assertEqual(hub_ui.current_brightness(), 50)
+                self.assertFalse(hub_ui.brightness_settings({"level": -1}))
+                self.assertTrue(hub_ui.brightness_settings({"enabled": True}))

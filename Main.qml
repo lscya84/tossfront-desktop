@@ -110,7 +110,7 @@ Window {
                 const ok = req.status === 200
                 applyHubState(ok ? JSON.parse(req.responseText) : ({connected: [], items: []}), ok)
             } else if (path === "/auto-brightness") {
-                if (req.status !== 200) root.notify("조도 센서 설정을 저장하지 못했어요")
+                if (req.status !== 200) root.notify("화면 밝기를 변경하지 못했어요")
                 hubCall("/state")
             } else if (path === "/volume" && req.status !== 200) {
                 if (levelCommand) {
@@ -964,28 +964,56 @@ Window {
                     onActivated: root.page = label
                 }
             }
-            Label {
+            Rectangle {
                 visible: root.page === "디스플레이"
-                width: parent.width
-                wrapMode: Text.WordWrap
-                font.pixelSize: 24
-                text: root.autoBrightness.status === "permission" ? "화면 밝기 제어 권한이 필요해요"
-                    : root.autoBrightness.status === "waiting" ? "선택한 센서의 조도값을 기다리는 중이에요"
-                    : root.autoBrightness.status === "active" ? "현재 조도 " + root.autoBrightness.lux + " lx"
-                    : root.autoBrightness.sensors.length ? "자동 밝기에 사용할 센서를 선택하세요" : "Home Assistant 조도 센서를 불러오지 못했어요"
+                width: parent.width; height: 88; radius: 24; color: "white"
+                Item {
+                    id: brightnessBar
+                    anchors {fill: parent; leftMargin: 30; rightMargin: 30}
+                    property real draft: 0
+                    readonly property real fraction: brightnessTouch.pressed ? draft : (root.autoBrightness.level ?? 0) / 100
+                    enabled: !root.autoBrightness.enabled && typeof root.autoBrightness.level === "number"
+                    opacity: enabled ? 1 : 0.52
+                    Accessible.role: Accessible.Slider
+                    Accessible.name: "화면 밝기"
+                    Rectangle {
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: parent.width; height: 12; radius: 6; color: "#e5eaf0"
+                        Rectangle { width: parent.width * brightnessBar.fraction; height: parent.height; radius: 6; color: "#3182f6" }
+                    }
+                    Rectangle {
+                        x: (parent.width - width) * brightnessBar.fraction
+                        anchors.verticalCenter: parent.verticalCenter
+                        width: 32; height: 32; radius: 16; color: "#3182f6"
+                    }
+                    MouseArea {
+                        id: brightnessTouch
+                        anchors.fill: parent
+                        preventStealing: true
+                        function sample(x) { brightnessBar.draft = Math.max(0, Math.min(1, x / width)) }
+                        onPressed: mouse => sample(mouse.x)
+                        onPositionChanged: mouse => sample(mouse.x)
+                        onReleased: mouse => {
+                            sample(mouse.x)
+                            root.hubCall("/auto-brightness", {level: Math.round(brightnessBar.draft * 100)})
+                        }
+                    }
+                }
             }
             RowButton {
-                visible: root.page === "디스플레이" && !!root.autoBrightness.entity
-                label: "자동 밝기 끄기"
-                onActivated: root.hubCall("/auto-brightness", {entity: ""})
-            }
-            Repeater {
-                model: root.page === "디스플레이" ? root.autoBrightness.sensors : []
-                delegate: RowButton {
-                    required property var modelData
-                    label: modelData.name
-                    detail: root.autoBrightness.entity === modelData.id ? "선택됨" : ""
-                    onActivated: root.hubCall("/auto-brightness", {entity: modelData.id})
+                id: autoBrightnessToggle
+                visible: root.page === "디스플레이"
+                label: "자동 밝기"
+                enabled: !!root.autoBrightness.entity
+                onActivated: root.hubCall("/auto-brightness", {enabled: !root.autoBrightness.enabled})
+                Rectangle {
+                    anchors { right: parent.right; rightMargin: 26; verticalCenter: parent.verticalCenter }
+                    width: 72; height: 40; radius: 20
+                    color: root.autoBrightness.enabled ? "#3182f6" : "#b8c3d0"
+                    Rectangle {
+                        x: root.autoBrightness.enabled ? 36 : 4; y: 4
+                        width: 32; height: 32; radius: 16; color: "white"
+                    }
                 }
             }
             Label {
