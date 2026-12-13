@@ -8,6 +8,32 @@ use toss_proto::msg::Action;
 
 use crate::AppState;
 
+#[tauri::command]
+pub async fn configure_fps_permission() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        let status = tokio::task::spawn_blocking(|| {
+            let system_root = std::env::var_os("SystemRoot").ok_or_else(|| std::io::Error::other("SystemRoot missing"))?;
+            let powershell = std::path::PathBuf::from(system_root).join("System32/WindowsPowerShell/v1.0/powershell.exe");
+            std::process::Command::new(powershell)
+                .args(["-NoProfile", "-NonInteractive", "-Command", include_str!("fps-permission.ps1")])
+                .creation_flags(0x0800_0000)
+                .status()
+        })
+        .await
+        .map_err(|_| "FPS 권한 설정을 끝내지 못했어요".to_owned())?
+        .map_err(|_| "Windows 권한 설정을 열지 못했어요".to_owned())?;
+        return match status.code() {
+            Some(0) => Ok(()),
+            Some(2) => Err("Windows 관리자 승인이 취소됐어요".into()),
+            _ => Err("FPS 권한을 설정하지 못했어요. PC 관리자에게 확인해 주세요".into()),
+        };
+    }
+    #[cfg(not(windows))]
+    Err("FPS 권한 설정은 Windows에서만 지원해요".into())
+}
+
 /// 덱 버튼 실행 허용 항목 이름의 접두사 / Prefix of allow-list names owned by deck keys.
 const KEY_PREFIX: &str = "k-";
 

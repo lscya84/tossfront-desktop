@@ -276,6 +276,21 @@ $("profile-remove").onclick = () => {
   choosePage("deck");
   markDirty();
 };
+$("fps-permission").onclick = async () => {
+  const button = $("fps-permission");
+  const status = $("fps-permission-status");
+  button.disabled = true;
+  status.textContent = "Windows 관리자 승인 창을 확인해 주세요.";
+  try {
+    await invoke("configure_fps_permission");
+    status.textContent = "권한을 설정했어요. Windows에서 로그아웃 후 다시 로그인해 주세요.";
+  } catch (error) {
+    status.textContent = String(error);
+  } finally {
+    button.disabled = false;
+  }
+};
+
 $("presentmon").oninput = () => { if (layout) markDirty(); };
 
 function deviceGridGeometry(p) {

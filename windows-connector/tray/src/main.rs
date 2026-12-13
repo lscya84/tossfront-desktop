@@ -371,6 +371,7 @@ fn main() {
             editor::deck_processes,
             editor::deck_image,
             editor::deck_save,
+            editor::configure_fps_permission,
             editor::validate_deck_backup,
             editor::render_deck_preview,
             editor::ha_status,
