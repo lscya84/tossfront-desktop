@@ -73,12 +73,14 @@ def watch():
                             samples = metric_history.setdefault(event["fingerprint"], [])
                             fps = m.get("fps")
                             foreground = m.get("foreground")
+                            running = m.get("running_profiles")
                             if samples and samples[-1].get("foreground") != foreground:
                                 for sample in samples:
                                     sample["fps"] = None
                             samples.append({"cpu": percent(m.get("cpu")), "gpu": percent(m.get("gpu")), "ram": ram,
                                             "fps": fps if type(fps) in (int, float) and 0 < fps < float("inf") else None,
-                                            "foreground": foreground if isinstance(foreground, str) else None})
+                                            "foreground": foreground if isinstance(foreground, str) else None,
+                                            "running_profiles": [x for x in running if isinstance(x, str)] if isinstance(running, list) else None})
                             del samples[:-30]
                         elif kind == "disconnected":
                             peer_versions.pop(event.get("fingerprint"), None)

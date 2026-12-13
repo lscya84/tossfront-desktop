@@ -160,7 +160,13 @@ Window {
         if (!exe || !hubLayout || !hubLayout.pages) return null
         return hubLayout.pages.find(p => p.program && p.program.toLowerCase() === exe.toLowerCase()) || null
     }
-    readonly property var appProfiles: hubLayout && hubLayout.pages ? hubLayout.pages.filter(p => !!p.program) : []
+    readonly property var appProfiles: {
+        const metrics = hub.metrics || []
+        const latest = pcConnected && metrics.length ? metrics[metrics.length - 1] : null
+        if (!latest || !hubLayout || !hubLayout.pages) return []
+        const running = (latest.running_profiles || []).concat(latest.foreground || []).map(exe => exe.toLowerCase())
+        return hubLayout.pages.filter(p => p.program && running.includes(p.program.toLowerCase()))
+    }
     property string selectedDeckTab: "deck"
     readonly property string foregroundDeckTab: appDeckPage ? appDeckPage.id : "deck"
     onForegroundDeckTabChanged: selectedDeckTab = foregroundDeckTab

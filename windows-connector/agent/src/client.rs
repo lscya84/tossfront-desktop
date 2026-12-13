@@ -295,6 +295,14 @@ async fn session(
                         .and_then(|app| Some((app.pid, local.presentmon_path?)));
                     m.fps = fps.sample(target).await;
                     m.foreground = foreground.map(|app| app.program);
+                    m.running_profiles = Some(if local.profile_programs.is_empty() {
+                        Vec::new()
+                    } else {
+                        crate::foreground::running_programs()
+                            .into_iter()
+                            .filter(|exe| local.profile_programs.iter().any(|p| p.eq_ignore_ascii_case(exe)))
+                            .collect()
+                    });
                     m
                 };
                 wire::send(&mut tx, &Up::Metrics(m.clone())).await?;
