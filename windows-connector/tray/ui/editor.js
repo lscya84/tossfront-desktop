@@ -139,7 +139,6 @@ function renderAll() {
   renderHaCatalog();
   $("profile-fields").hidden = p.program === undefined;
   $("profile-program").textContent = p.program || "";
-  $("minimap-fps-row").hidden = p.program?.toLowerCase() !== "wow.exe";
   $("profile-name").value = p.program ? customProfileName(p) : "";
 
   $("cols").value = p.columns;
@@ -881,6 +880,7 @@ function renderAction() {
   if (kind === "text_input") $("input-text").value = key.action.text;
   if (kind === "web") { $("web-url").value = key.action.url; $("web-icon-url").value = ""; }
   $("appearance").hidden = readOnly(key.action) || kind === "immich";
+  $("minimap-fps-row").hidden = kind !== "minimap";
   $("f-immich").hidden = kind !== "immich";
   if (kind === "immich") $("immich-album").value = key.action.album;
   for (const f of ["run", "media", "volume", "ha", "hotkey"]) $("f-" + f).hidden = kind !== f && !(f === "ha" && ["sensor", "weather"].includes(kind));
