@@ -477,11 +477,20 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(503,{})
 
     def do_POST(self):
-        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/update-install","/press","/power","/auto-brightness"):
+        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/update-install","/press","/power","/auto-brightness","/move-key"):
             return self.respond(403,{})
         try:
             if not self.matching_version():
                 return self.respond(409, {"error": "업데이트 적용 중"})
+            if self.path == "/move-key":
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 1 <= size <= 512:
+                    return self.respond(400, {})
+                data = json.loads(self.rfile.read(size))
+                if not isinstance(data, dict) or not all(isinstance(data.get(k), str) for k in ("page", "key")) or type(data.get("slot")) is not int or not 0 <= data["slot"] <= 65535:
+                    return self.respond(400, {})
+                moved = request({"op": "move_key", "page": data["page"], "key": data["key"], "slot": data["slot"]}, "key_moved")
+                return self.respond(200 if moved.get("event") == "key_moved" else 409, {})
             if self.path == "/auto-brightness":
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 1 <= size <= 256:

@@ -109,6 +109,9 @@ Window {
                 updateApplying = req.status === 409
                 const ok = req.status === 200
                 applyHubState(ok ? JSON.parse(req.responseText) : ({connected: [], items: []}), ok)
+            } else if (path === "/move-key") {
+                if (req.status !== 200) root.notify("이 위치에는 놓을 수 없어요")
+                hubCall("/state")
             } else if (path === "/auto-brightness") {
                 if (req.status !== 200) root.notify("화면 밝기를 변경하지 못했어요")
                 hubCall("/state")
@@ -365,6 +368,10 @@ Window {
         property real side: 100
         property real capH: 30
         property bool held: false
+        property bool moving: false
+        property bool selected: false
+        signal chooseDestination()
+        signal startMove()
         property int spanX: key && key.width ? key.width : 1
         property int spanY: key && key.height ? key.height : 1
         property real gap: 0
@@ -421,8 +428,8 @@ Window {
             id: tileFace
             width: hk.width; height: hk.height - hk.capH
             radius: hk.appearance ? (hk.appearance.shape === "circle" ? Math.min(width, height) / 2 : hk.appearance.shape === "none" ? 0 : 21) : hk.key && hk.key.image ? 0 : 21
-            border.width: hk.appearance && hk.appearance.border ? 1 : 0
-            border.color: "#d0d5dc"
+            border.width: hk.selected ? 3 : (hk.appearance && hk.appearance.border ? 1 : 0)
+            border.color: hk.selected ? "#3182f6" : "#d0d5dc"
             color: hk.appearance ? (hk.appearance.transparent ? "transparent" : hk.key.bg || "white") : hk.isWeather ? (hk.haState && hk.haState.state === "clear-night" ? "#e9e2fc" : hk.haState && ["rainy", "pouring"].includes(hk.haState.state) ? "#dcecff" : "#fff1cc") : hk.isSystem ? "#e9f1ff" : !hk.key ? "#e8edf3" : hk.key.image ? "transparent" : hk.lit ? "#3182f6" : (hk.key.bg || "white")
             scale: hk.key && root.pressedKey === hk.key.id ? 0.92 : 1
             Behavior on scale { NumberAnimation { duration: 90 } }
@@ -663,11 +670,13 @@ Window {
             // 스마트홈 페이지에서는 위의 스와이프 영역이 탭을 넘겨준다 / On the smart home page the swipe area forwards taps
             MouseArea {
                 anchors.fill: parent
-                enabled: !!hk.key && !hk.isSensor && !hk.isPhoto
-                onPressAndHold: { hk.held = true; root.notify("버튼은 PC 커넥터의 '덱 편집'에서 바꿀 수 있어요") }
+                enabled: !!hk.key || hk.moving
+                onPressed: hk.held = false
+                onPressAndHold: { if (hk.key) { hk.held = true; hk.startMove() } }
                 onClicked: {
                     if (hk.held) { hk.held = false; return }
-                    root.pressHubKey(hk.pageId, hk.key)
+                    if (hk.moving) hk.chooseDestination()
+                    else if (hk.key) root.pressHubKey(hk.pageId, hk.key)
                 }
             }
         }
@@ -686,6 +695,10 @@ Window {
     component HubGrid: Item {
         id: hg
         property var page: null
+        property string moveKey: ""
+        readonly property string pageId: page ? page.id : ""
+        onPageIdChanged: moveKey = ""
+        onVisibleChanged: if (!visible) moveKey = ""
         property real maxHeight: 400
         readonly property int cols: page ? page.columns : 4
         readonly property int rows: page ? page.rows : 3
@@ -718,6 +731,18 @@ Window {
                     visible: !hg.covered(index)
                     key: hg.keyAt(index)
                     pageId: hg.page ? hg.page.id : ""
+                    moving: hg.moveKey !== ""
+                    selected: !!key && hg.moveKey === key.id
+                    onStartMove: {
+                        hg.moveKey = key.id
+                        root.notify("옮길 칸을 누르세요 · 같은 칸은 취소")
+                    }
+                    onChooseDestination: {
+                        const id = hg.moveKey
+                        hg.moveKey = ""
+                        if (!key || key.id !== id)
+                            root.hubCall("/move-key", {page: pageId, key: id, slot: index})
+                    }
                     side: hg.side; capH: hg.capH; gap: hg.gap
                 }
             }

@@ -272,6 +272,22 @@ impl Hub {
         self.shared.deck.lock().unwrap().clone()
     }
 
+    pub fn move_key(&self, page: &str, key: &str, slot: u16) -> Result<()> {
+        let mut current = self.shared.deck.lock().unwrap();
+        let mut next = current.clone();
+        let page = next.pages.iter_mut().find(|p| p.id == page).ok_or_else(|| anyhow!("page missing"))?;
+        let index = page.keys.iter().position(|k| k.id == key).ok_or_else(|| anyhow!("key missing"))?;
+        let previous = page.keys[index].slot;
+        if let Some(other) = page.keys.iter_mut().find(|k| k.slot == slot) {
+            other.slot = previous;
+        }
+        page.keys[index].slot = slot;
+        self.shared.store.put_layout(&next)?;
+        *current = next;
+        let _ = self.shared.events.send(Event::DeckChanged);
+        Ok(())
+    }
+
     pub fn image(&self, sha: &str) -> Option<Vec<u8>> {
         self.shared.store.read_image(sha)
     }
@@ -647,15 +663,18 @@ fn handle_request(shared: &Shared, req: HubRequest) -> HubReply {
             Ok(()) => HubReply::Ok,
             Err(e) => err(e),
         },
-        HubRequest::PutDeck { layout } => match shared.store.put_layout(&layout) {
-            Ok(()) => {
-                *shared.deck.lock().unwrap() = layout;
-                let _ = shared.events.send(Event::DeckChanged);
-                shared.ha_poke.notify_one();
-                HubReply::Ok
+        HubRequest::PutDeck { layout } => {
+            let mut current = shared.deck.lock().unwrap();
+            match shared.store.put_layout(&layout) {
+                Ok(()) => {
+                    *current = layout;
+                    let _ = shared.events.send(Event::DeckChanged);
+                    shared.ha_poke.notify_one();
+                    HubReply::Ok
+                }
+                Err(e) => err(e),
             }
-            Err(e) => err(e),
-        },
+        }
         HubRequest::HaStatus => {
             let cfg = shared.ha.lock().unwrap().clone();
             ha_status(&cfg)
@@ -744,4 +763,31 @@ fn save_immich(dir: &std::path::Path, url: &str, api_key: &str, album: &str) -> 
     file.as_file().sync_all()?;
     file.persist(dir.join("immich.json"))?;
     Ok(())
+}
+
+#[cfg(test)]
+mod move_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn move_swaps_and_persists_without_losing_invalid_layout() {
+        let dir = tempfile::tempdir().unwrap();
+        let hub = Hub::start(dir.path(), Some("127.0.0.1:0")).await.unwrap();
+        let mut layout = DeckLayout::default();
+        let page = layout.pages.iter_mut().find(|page| page.id == "deck").unwrap();
+        page.keys = serde_json::from_value(serde_json::json!([
+            {"id":"one","label":"One","slot":0},
+            {"id":"two","label":"Two","slot":1}
+        ]))
+        .unwrap();
+        *hub.shared.deck.lock().unwrap() = layout;
+        hub.move_key("deck", "one", 1).unwrap();
+        assert_eq!(hub.deck().find("deck", "one").unwrap().slot, 1);
+        assert_eq!(hub.deck().find("deck", "two").unwrap().slot, 0);
+        hub.move_key("deck", "one", 2).unwrap();
+        assert!(hub.move_key("deck", "one", 99).is_err());
+        assert_eq!(hub.deck().find("deck", "one").unwrap().slot, 2);
+        let saved: DeckLayout = serde_json::from_slice(&std::fs::read(dir.path().join("deck/layout.json")).unwrap()).unwrap();
+        assert_eq!(saved, hub.deck());
+    }
 }

@@ -42,6 +42,11 @@ pub enum Op {
     Info,
     /// 덱 배치 / Deck layout.
     GetDeck,
+    MoveKey {
+        page: String,
+        key: String,
+        slot: u16,
+    },
     /// 덱 버튼 누름 / Deck key pressed.
     Press {
         page: String,
@@ -152,6 +157,10 @@ fn handle(hub: &Hub, op: Op) -> Value {
         Op::Info => {
             json!({"event": "info", "name": hub.name(), "fingerprint": hub.fingerprint(), "listen": hub.local_addr().to_string(), "version": crate::update::CURRENT})
         }
+        Op::MoveKey { page, key, slot } => match hub.move_key(&page, &key, slot) {
+            Ok(()) => json!({"event": "key_moved"}),
+            Err(e) => err(e),
+        },
         Op::GetDeck => json!({"event": "deck", "layout": hub.deck()}),
         Op::GetImage { sha } => match hub.image(&sha) {
             Some(bytes) => {
