@@ -78,6 +78,28 @@ Window {
     property string volumeNotice: ""
     Timer { id: volumeNoticeTimer; interval: 3000; onTriggered: root.volumeNotice = "" }
     readonly property var autoBrightness: hub.auto_brightness || ({entity: "", sensors: [], status: "off"})
+    property string liveMinimap: ""
+    property bool minimapRequest: false
+    readonly property bool wantsMinimap: page === "" && homePage === 0 && !saver && !!hubDeckPage
+        && hubDeckPage.keys.some(k => k.action && k.action.metric === "minimap")
+    onWantsMinimapChanged: if (!wantsMinimap) liveMinimap = ""
+    Timer {
+        interval: 200; repeat: true
+        running: root.wantsMinimap && !root.previewMode
+        onTriggered: {
+            if (root.minimapRequest) return
+            root.minimapRequest = true
+            const req = new XMLHttpRequest()
+            req.onreadystatechange = function() {
+                if (req.readyState !== XMLHttpRequest.DONE) return
+                root.minimapRequest = false
+                if (req.status === 200 && root.wantsMinimap) root.liveMinimap = JSON.parse(req.responseText).png || ""
+            }
+            req.open("GET", "http://127.0.0.1:47821/minimap")
+            req.setRequestHeader("X-Toss-Launcher", "hub-ui")
+            req.send()
+        }
+    }
     property bool hubReady: false
     property bool updateApplying: false
     readonly property string footerNotice: volumeNotice || (updateApplying ? "업데이트 적용 중" : hub.update_notice || "")
@@ -510,8 +532,8 @@ Window {
                     clip: true
                     property int front: -1
                     readonly property bool ready: front >= 0
-                    readonly property string frame: !hk.isMinimap ? "" : root.hub.minimap_png
-                        ? "data:image/png;base64," + root.hub.minimap_png
+                    readonly property string frame: !hk.isMinimap ? "" : (root.liveMinimap || root.hub.minimap_png)
+                        ? "data:image/png;base64," + (root.liveMinimap || root.hub.minimap_png)
                         : root.hub.minimap_bmp ? "data:image/bmp;base64," + root.hub.minimap_bmp : ""
                     function queueFrame() {
                         if (frame === "") {

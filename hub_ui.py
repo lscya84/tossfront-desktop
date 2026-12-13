@@ -65,6 +65,12 @@ def watch():
                             level, muted = event.get("level"), event.get("muted")
                             if type(level) is int and 0 <= level <= 100 and type(muted) is bool:
                                 volumes[event["fingerprint"]] = {"level": level, "muted": muted}
+                        elif kind == "minimap":
+                            png = event.get("png")
+                            if isinstance(png, str) and len(png) <= 280000 and re.fullmatch(r"[A-Za-z0-9+/=]+", png):
+                                minimap_frames[event["fingerprint"]] = (time.monotonic(), png, True)
+                            elif png is None:
+                                minimap_frames.pop(event["fingerprint"], None)
                         elif kind == "metrics":
                             m = event.get("metrics", {})
                             def percent(value):
@@ -455,6 +461,14 @@ class Handler(BaseHTTPRequestHandler):
             except (OSError, ValueError):
                 healthy = False
             return self.respond(200 if healthy else 503, {"ok": healthy})
+        if self.allowed() and self.path == "/minimap":
+            try:
+                devices = request({"op": "list"}, "paired").get("connected", [])
+                with lock:
+                    frame = minimap_frames.get(devices[0]) if len(devices) == 1 else None
+                return self.respond(200, {"png": frame[1] if frame and frame[2] and time.monotonic() - frame[0] < 4 else None})
+            except (OSError, ValueError):
+                return self.respond(503, {})
         if not self.allowed() or self.path != "/state":
             return self.respond(403,{})
         try:

@@ -217,6 +217,18 @@ async fn session(
     let mut fps = crate::fps::Sampler::default();
     #[cfg(windows)]
     let mut minimap: Option<tokio::task::JoinHandle<(isize, Option<String>)>> = None;
+    let fast_minimap = cfg!(windows)
+        && hub_version
+            .as_deref()
+            .and_then(|v| {
+                let mut parts = v.trim_start_matches('v').split('.');
+                Some((parts.next()?.parse::<u32>().ok()?, parts.next()?.parse::<u32>().ok()?, parts.next()?.parse::<u32>().ok()?))
+            })
+            .is_some_and(|v| v >= (0, 8, 30));
+    #[cfg(windows)]
+    let mut minimap_shown = false;
+    let mut minimap_iv = interval(Duration::from_millis(200));
+    minimap_iv.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut metrics_iv = interval(Duration::from_millis(cfg.metrics_ms));
     metrics_iv.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut media_iv = interval(Duration::from_secs(1));
@@ -284,6 +296,29 @@ async fn session(
                     Some(_) => {}
                 }
             }
+            _ = minimap_iv.tick(), if active && fast_minimap => {
+                #[cfg(windows)]
+                {
+                    let local = ctx.config.load();
+                    let window = local.wow_minimap.then(crate::foreground::current).flatten()
+                        .filter(|app| app.program.eq_ignore_ascii_case("Wow.exe")).map(|app| app.window);
+                    if window.is_none() && minimap_shown {
+                        wire::send(&mut tx, &Up::Minimap { png: None }).await?;
+                        minimap_shown = false;
+                    }
+                    if minimap.as_ref().is_some_and(|task| task.is_finished()) {
+                        if let Ok((captured, Some(frame))) = minimap.take().unwrap().await {
+                            if Some(captured) == window {
+                                wire::send(&mut tx, &Up::Minimap { png: Some(frame) }).await?;
+                                minimap_shown = true;
+                            }
+                        }
+                    }
+                    if let Some(window) = window.filter(|_| minimap.is_none()) {
+                        minimap = Some(tokio::task::spawn_blocking(move || (window, crate::minimap::capture(window))));
+                    }
+                }
+            }
             _ = metrics_iv.tick(), if active => {
                 let c = collector.get_or_insert_with(|| Collector::new(cfg.temp_ms));
                 let m = c.sample();
@@ -296,6 +331,7 @@ async fn session(
                         .filter(|app| local.profile_programs.iter().any(|p| p.eq_ignore_ascii_case(&app.program)))
                         .and_then(|app| Some((app.pid, local.presentmon_path?)));
                     m.fps = fps.sample(target).await;
+                    if !fast_minimap {
                     let window = foreground.as_ref().filter(|app| local.wow_minimap && app.program.eq_ignore_ascii_case("Wow.exe")).map(|app| app.window);
                     if minimap.as_ref().is_some_and(|task| task.is_finished()) {
                         if let Ok((captured, frame)) = minimap.take().unwrap().await {
@@ -306,6 +342,7 @@ async fn session(
                     }
                     if let Some(window) = window.filter(|_| minimap.is_none()) {
                         minimap = Some(tokio::task::spawn_blocking(move || (window, crate::minimap::capture(window))));
+                    }
                     }
                     m.foreground = foreground.map(|app| app.program);
                     m.running_profiles = Some(if local.profile_programs.is_empty() {

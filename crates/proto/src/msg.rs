@@ -22,6 +22,9 @@ pub enum Up {
         accept: bool,
     },
     Metrics(Metrics),
+    Minimap {
+        png: Option<String>,
+    },
     Media(Media),
     /// 덱 편집기 요청 / Deck editor request.
     Request {

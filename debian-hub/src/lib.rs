@@ -51,6 +51,10 @@ pub enum Event {
         fingerprint: String,
         metrics: Metrics,
     },
+    Minimap {
+        fingerprint: String,
+        png: Option<String>,
+    },
     Media {
         fingerprint: String,
         media: Media,
@@ -593,6 +597,7 @@ async fn pump(
                 match m.context("PC 응답 없음 / PC timed out")?? {
                     None => return Ok(()),
                     Some(Up::Metrics(metrics)) => { let _ = shared.events.send(Event::Metrics { fingerprint, metrics }); }
+                    Some(Up::Minimap { png }) => { let _ = shared.events.send(Event::Minimap { fingerprint, png }); }
                     Some(Up::Media(media)) => {
                         let ev = Event::Media { fingerprint: fingerprint.clone(), media };
                         shared.last.lock().unwrap().entry(fingerprint).or_default().media = Some(ev.clone());
