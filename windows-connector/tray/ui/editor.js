@@ -736,6 +736,11 @@ async function renderGrid() {
       }
       const widget = e.dataTransfer.getData("application/x-toss-widget");
       if (widget) {
+        if (widget === "minimap" && key?.action.type === "none" && canAddAction(widget)) {
+          selectKey(key.id);
+          setAction(widget);
+          return;
+        }
         if (key) return say("빈 칸에 위젯을 놓아 주세요", true);
         if (["sensor", "weather"].includes(widget) && !entities.some((entity) => entity.domain === widget)) return say("Home Assistant를 연결하고 센서를 불러와 주세요", true);
         placeWidget(widget, slot);
