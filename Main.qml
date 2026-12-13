@@ -429,258 +429,263 @@ Window {
         readonly property bool lit: !!haState && root.haOn(haState.state)
         readonly property bool darkInk: lit || ["#191F28", "#3182F6", "#F04452", "#8B5CF6", "#15C47E"].indexOf(key && key.bg ? key.bg : "") >= 0
         width: spanX * side + (spanX - 1) * gap; height: spanY * (side + capH) + (spanY - 1) * gap
-        Rectangle {
-            id: tileFace
-            width: hk.width; height: hk.height - hk.capH
-            radius: hk.appearance ? (hk.appearance.shape === "circle" ? Math.min(width, height) / 2 : hk.appearance.shape === "none" ? 0 : 21) : hk.key && hk.key.image ? 0 : 21
-            border.width: hk.selected ? 3 : (hk.appearance && hk.appearance.border ? 1 : 0)
-            border.color: hk.selected ? "#3182f6" : "#d0d5dc"
-            color: hk.appearance ? (hk.appearance.transparent ? "transparent" : hk.key.bg || "white") : hk.isWeather ? (hk.haState && hk.haState.state === "clear-night" ? "#e9e2fc" : hk.haState && ["rainy", "pouring"].includes(hk.haState.state) ? "#dcecff" : "#fff1cc") : hk.isSystem ? "#e9f1ff" : !hk.key ? "#e8edf3" : hk.key.image ? "transparent" : hk.lit ? "#3182f6" : (hk.key.bg || "white")
-            scale: hk.key && root.pressedKey === hk.key.id ? 0.92 : 1
-            Behavior on scale { NumberAnimation { duration: 90 } }
-            opacity: hk.isHa && (!(root.hub.ha && root.hub.ha.ok) || (hk.key.image && !hk.lit)) ? 0.45 : 1
-            Accessible.role: hk.isSensor ? Accessible.StaticText : Accessible.Button
-            Accessible.ignored: !hk.key
-            Accessible.name: hk.key ? hk.key.label : ""
-            Accessible.onPressAction: if (hk.key) root.pressHubKey(hk.pageId, hk.key)
-            Item {
-                anchors.fill: parent
-                clip: true
-                // Crop slightly past the visible edge so scaled GIF frames cannot leave a seam.
-                AnimatedImage {
-                    id: weatherFilm
+        Item {
+            width: hk.isWeather ? Math.floor(hk.width) - 1 : hk.width
+            height: hk.height - hk.capH
+            clip: hk.isWeather
+            Rectangle {
+                id: tileFace
+                width: parent.width; height: parent.height
+                radius: hk.appearance ? (hk.appearance.shape === "circle" ? Math.min(width, height) / 2 : hk.appearance.shape === "none" ? 0 : 21) : hk.key && hk.key.image ? 0 : 21
+                border.width: hk.selected ? 3 : (hk.appearance && hk.appearance.border ? 1 : 0)
+                border.color: hk.selected ? "#3182f6" : "#d0d5dc"
+                color: hk.appearance ? (hk.appearance.transparent ? "transparent" : hk.key.bg || "white") : hk.isWeather ? (hk.haState && hk.haState.state === "clear-night" ? "#e9e2fc" : hk.haState && ["rainy", "pouring"].includes(hk.haState.state) ? "#dcecff" : "#fff1cc") : hk.isSystem ? "#e9f1ff" : !hk.key ? "#e8edf3" : hk.key.image ? "transparent" : hk.lit ? "#3182f6" : (hk.key.bg || "white")
+                scale: hk.key && root.pressedKey === hk.key.id ? 0.92 : 1
+                Behavior on scale { NumberAnimation { duration: 90 } }
+                opacity: hk.isHa && (!(root.hub.ha && root.hub.ha.ok) || (hk.key.image && !hk.lit)) ? 0.45 : 1
+                Accessible.role: hk.isSensor ? Accessible.StaticText : Accessible.Button
+                Accessible.ignored: !hk.key
+                Accessible.name: hk.key ? hk.key.label : ""
+                Accessible.onPressAction: if (hk.key) root.pressHubKey(hk.pageId, hk.key)
+                Item {
                     anchors.fill: parent
-                    anchors.margins: -2
-                    readonly property string condition: hk.weatherCondition
-                    source: {
-                        if (!hk.isWeather) return ""
-                        if (condition === "sunny") return "sunny.gif"
-                        if (condition === "clear-night") return "clear-night.gif"
-                        if (["cloudy", "partlycloudy", "fog"].includes(condition)) return "cloudy.gif"
-                        if (["rainy", "pouring", "lightning-rainy", "lightning"].includes(condition)) return "rain.gif"
-                        if (["snowy", "snowy-rainy", "hail"].includes(condition)) return "snow.gif"
-                        return ""
-                    }
-                    visible: status === AnimatedImage.Ready
-                    playing: visible && hk.visible && !root.saver
-                    asynchronous: true
-                    cache: false
-                    fillMode: Image.PreserveAspectCrop
-                }
-            }
-            Rectangle {
-                anchors.fill: parent
-                visible: weatherFilm.visible
-                gradient: Gradient {
-                    orientation: Gradient.Horizontal
-                    GradientStop { position: 0; color: hk.weatherAtNight ? "#ce101928" : "#a0101928" }
-                    GradientStop { position: 1; color: hk.weatherAtNight ? "#55101928" : "#00101928" }
-                }
-            }
-            // Paint only the corner cutouts; never composite over the straight edges.
-            Repeater {
-                model: weatherFilm.visible && tileFace.radius > 0 ? 4 : 0
-                delegate: Canvas {
-                    required property int index
-                    width: Math.min(tileFace.radius, tileFace.width / 2, tileFace.height / 2)
-                    height: width
-                    x: index % 2 ? tileFace.width - width : 0
-                    y: index >= 2 ? tileFace.height - height : 0
-                    onWidthChanged: requestPaint()
-                    onPaint: {
-                        const c = getContext("2d")
-                        const r = width
-                        c.reset()
-                        c.clearRect(0, 0, r, r)
-                        c.translate(index % 2 ? r : 0, index >= 2 ? r : 0)
-                        c.scale(index % 2 ? -1 : 1, index >= 2 ? -1 : 1)
-                        c.fillStyle = root.deckSurface
-                        c.beginPath()
-                        c.moveTo(0, 0); c.lineTo(r, 0)
-                        c.arc(r, r, r, -Math.PI / 2, -Math.PI, true)
-                        c.closePath(); c.fill()
+                    clip: true
+                    // Crop slightly past the visible edge so scaled GIF frames cannot leave a seam.
+                    AnimatedImage {
+                        id: weatherFilm
+                        anchors.fill: parent
+                        anchors.margins: -2
+                        readonly property string condition: hk.weatherCondition
+                        source: {
+                            if (!hk.isWeather) return ""
+                            if (condition === "sunny") return "sunny.gif"
+                            if (condition === "clear-night") return "clear-night.gif"
+                            if (["cloudy", "partlycloudy", "fog"].includes(condition)) return "cloudy.gif"
+                            if (["rainy", "pouring", "lightning-rainy", "lightning"].includes(condition)) return "rain.gif"
+                            if (["snowy", "snowy-rainy", "hail"].includes(condition)) return "snow.gif"
+                            return ""
+                        }
+                        visible: status === AnimatedImage.Ready
+                        playing: visible && hk.visible && !root.saver
+                        asynchronous: true
+                        cache: false
+                        fillMode: Image.PreserveAspectCrop
                     }
                 }
-            }
-            Image {
-                anchors.fill: parent
-                visible: !hk.isSensor && !!(hk.key && (hk.key.image || hk.key.action.type === "immich"))
-                cache: !hk.isPhoto
-                source: hk.key && hk.key.action.type === "immich" && hk.key.action.album ? "http://127.0.0.1:47821/immich/" + hk.key.action.album + "?t=" + Math.floor(root.clock.getTime()/30000) : hk.key && hk.key.image ? "http://127.0.0.1:47821/img/" + hk.key.image : ""
-                asynchronous: true; smooth: true; mipmap: true
-                fillMode: hk.isPhoto ? Image.PreserveAspectCrop : Image.PreserveAspectFit
-                clip: hk.isPhoto
-            }
-            Column {
-                visible: hk.isWeather
-                anchors.left: parent.left
-                anchors.leftMargin: Math.max(8, parent.width * 0.065)
-                anchors.verticalCenter: parent.verticalCenter
-                width: parent.width * 0.56
-                spacing: 2
-                Label {
-                    width: parent.width
-                    text: hk.haState && root.hub.ha && root.hub.ha.ok && typeof hk.haState.temperature === "number" ? Math.round(hk.haState.temperature) + "°" : "—"
-                    color: weatherFilm.visible ? "white" : "#191f28"
-                    font.pixelSize: Math.max(14, Math.min(parent.parent.height * .40, width * .33))
-                    font.weight: Font.DemiBold
-                    elide: Text.ElideRight
+                Rectangle {
+                    anchors.fill: parent
+                    visible: weatherFilm.visible
+                    gradient: Gradient {
+                        orientation: Gradient.Horizontal
+                        GradientStop { position: 0; color: hk.weatherAtNight ? "#ce101928" : "#a0101928" }
+                        GradientStop { position: 1; color: hk.weatherAtNight ? "#55101928" : "#00101928" }
+                    }
                 }
-                Label {
-                    width: parent.width
-                    text: root.weatherName(hk.weatherCondition)
-                    color: weatherFilm.visible ? "#eef3fb" : "#4e5968"
-                    font.pixelSize: Math.max(10, Math.min(23, parent.parent.height * .16))
-                    elide: Text.ElideRight
-                }
-            }
-            Label {
-                anchors.centerIn: parent
-                width: parent.width - 14
-                visible: !hk.isWeather && !hk.isSystem && !!(hk.key && (hk.isSensor || (!hk.key.image && !hk.appearance)))
-                text: hk.isSensor ? ((hk.widgetSymbol && !hk.isWeather ? hk.widgetSymbol + " " : "") + (hk.expanded && !hk.appearance ? hk.key.label + "\n" + hk.sensorValue + (hk.spanY > 1 && hk.sensorValue === "—" ? "\n값 없음" : "") : hk.sensorValue)) : hk.key ? hk.key.label : ""
-                horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; maximumLineCount: hk.isSensor && (hk.spanY > 1 || (hk.expanded && hk.key.action.metric === "system")) ? 3 : 2; elide: Text.ElideRight
-                font.pixelSize: Math.max(17, hk.side * (hk.isSensor && hk.expanded ? 0.20 : 0.15)); font.bold: true
-                color: weatherFilm.visible || hk.darkInk ? "white" : "#191f28"
-            }
-            Canvas {
-                id: widgetTrend
-                visible: hk.hasTrend
-                anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 8 }
-                height: Math.min(24, parent.height / 4)
-                Connections { target: hk; function onMetricPointsChanged() { widgetTrend.requestPaint() } }
-                onVisibleChanged: if (visible) requestPaint()
-                onPaint: {
-                    const ctx = getContext("2d")
-                    ctx.clearRect(0, 0, width, height)
-                    if (!hk.hasTrend || !root.pcConnected) return
-                    const kind = hk.key.action.metric
-                    const points = hk.metricPoints.slice(-30)
-                    const maxValue = kind === "fps" ? Math.max(1, ...points.map(p => p.fps || 0)) : 100
-                    ctx.strokeStyle = hk.darkInk ? "#d2e4ff" : "#3182f6"
-                    ctx.lineWidth = 2
-                    ctx.beginPath()
-                    let previous = false
-                    points.forEach((point, index) => {
-                        const value = point[kind]
-                        if (typeof value !== "number") { previous = false; return }
-                        const x = width * index / Math.max(1, points.length - 1)
-                        const y = height - 2 - (height - 4) * Math.min(1, Math.max(0, value / maxValue))
-                        if (previous) ctx.lineTo(x, y)
-                        else ctx.moveTo(x, y)
-                        previous = true
-                    })
-                    ctx.stroke()
-                }
-            }
-            Grid {
-                id: systemGrid
-                visible: hk.isSystem
-                anchors.centerIn: parent
-                width: parent.width - 12
-                columns: hk.spanX >= 4 ? 4 : hk.spanX === 1 && hk.spanY >= 4 ? 1 : 2
-                spacing: 4
+                // Paint only the corner cutouts; never composite over the straight edges.
                 Repeater {
-                    model: hk.isSystem ? ["cpu", "gpu", "ram", "fps"] : []
-                    delegate: Column {
-                        id: metricCell
-                        required property string modelData
-                        readonly property string ink: ({cpu:"#3182f6", gpu:"#15876b", ram:"#8252d4", fps:"#c45d15"})[modelData]
-                        readonly property bool wide: hk.spanX >= 4
-                        width: (systemGrid.width - (systemGrid.columns - 1) * systemGrid.spacing) / systemGrid.columns
-                        spacing: 3
-                        Label {
-                            width: parent.width
-                            horizontalAlignment: Text.AlignHCenter
-                            text: {
-                                const latest = root.pcConnected && hk.metricPoints.length ? hk.metricPoints[hk.metricPoints.length - 1][metricCell.modelData] : null
-                                const value = typeof latest === "number" ? Math.round(latest) + (metricCell.modelData === "fps" ? "" : "%") : "—"
-                                return metricCell.modelData.toUpperCase() + (metricCell.wide ? "\n" : " ") + value
-                            }
-                            color: hk.darkInk ? "white" : metricCell.ink
-                            font.pixelSize: Math.max(10, Math.min(hk.side * 0.16, tileFace.height * 0.19))
-                            font.bold: true
-                            elide: Text.ElideRight
+                    model: weatherFilm.visible && tileFace.radius > 0 ? 4 : 0
+                    delegate: Canvas {
+                        required property int index
+                        width: Math.min(tileFace.radius, tileFace.width / 2, tileFace.height / 2)
+                        height: width
+                        x: index % 2 ? tileFace.width - width : 0
+                        y: index >= 2 ? tileFace.height - height : 0
+                        onWidthChanged: requestPaint()
+                        onPaint: {
+                            const c = getContext("2d")
+                            const r = width
+                            c.reset()
+                            c.clearRect(0, 0, r, r)
+                            c.translate(index % 2 ? r : 0, index >= 2 ? r : 0)
+                            c.scale(index % 2 ? -1 : 1, index >= 2 ? -1 : 1)
+                            c.fillStyle = root.deckSurface
+                            c.beginPath()
+                            c.moveTo(0, 0); c.lineTo(r, 0)
+                            c.arc(r, r, r, -Math.PI / 2, -Math.PI, true)
+                            c.closePath(); c.fill()
                         }
-                        Canvas {
-                            id: metricSpark
-                            visible: metricCell.wide
-                            width: parent.width * 0.78
-                            anchors.horizontalCenter: parent.horizontalCenter
-                            height: Math.max(8, Math.min(30, tileFace.height * 0.25))
-                            Connections {
-                                target: hk
-                                function onMetricPointsChanged() { metricSpark.requestPaint() }
+                    }
+                }
+                Image {
+                    anchors.fill: parent
+                    visible: !hk.isSensor && !!(hk.key && (hk.key.image || hk.key.action.type === "immich"))
+                    cache: !hk.isPhoto
+                    source: hk.key && hk.key.action.type === "immich" && hk.key.action.album ? "http://127.0.0.1:47821/immich/" + hk.key.action.album + "?t=" + Math.floor(root.clock.getTime()/30000) : hk.key && hk.key.image ? "http://127.0.0.1:47821/img/" + hk.key.image : ""
+                    asynchronous: true; smooth: true; mipmap: true
+                    fillMode: hk.isPhoto ? Image.PreserveAspectCrop : Image.PreserveAspectFit
+                    clip: hk.isPhoto
+                }
+                Column {
+                    visible: hk.isWeather
+                    anchors.left: parent.left
+                    anchors.leftMargin: Math.max(8, parent.width * 0.065)
+                    anchors.verticalCenter: parent.verticalCenter
+                    width: parent.width * 0.56
+                    spacing: 2
+                    Label {
+                        width: parent.width
+                        text: hk.haState && root.hub.ha && root.hub.ha.ok && typeof hk.haState.temperature === "number" ? Math.round(hk.haState.temperature) + "°" : "—"
+                        color: weatherFilm.visible ? "white" : "#191f28"
+                        font.pixelSize: Math.max(14, Math.min(parent.parent.height * .40, width * .33))
+                        font.weight: Font.DemiBold
+                        elide: Text.ElideRight
+                    }
+                    Label {
+                        width: parent.width
+                        text: root.weatherName(hk.weatherCondition)
+                        color: weatherFilm.visible ? "#eef3fb" : "#4e5968"
+                        font.pixelSize: Math.max(10, Math.min(23, parent.parent.height * .16))
+                        elide: Text.ElideRight
+                    }
+                }
+                Label {
+                    anchors.centerIn: parent
+                    width: parent.width - 14
+                    visible: !hk.isWeather && !hk.isSystem && !!(hk.key && (hk.isSensor || (!hk.key.image && !hk.appearance)))
+                    text: hk.isSensor ? ((hk.widgetSymbol && !hk.isWeather ? hk.widgetSymbol + " " : "") + (hk.expanded && !hk.appearance ? hk.key.label + "\n" + hk.sensorValue + (hk.spanY > 1 && hk.sensorValue === "—" ? "\n값 없음" : "") : hk.sensorValue)) : hk.key ? hk.key.label : ""
+                    horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; maximumLineCount: hk.isSensor && (hk.spanY > 1 || (hk.expanded && hk.key.action.metric === "system")) ? 3 : 2; elide: Text.ElideRight
+                    font.pixelSize: Math.max(17, hk.side * (hk.isSensor && hk.expanded ? 0.20 : 0.15)); font.bold: true
+                    color: weatherFilm.visible || hk.darkInk ? "white" : "#191f28"
+                }
+                Canvas {
+                    id: widgetTrend
+                    visible: hk.hasTrend
+                    anchors { left: parent.left; right: parent.right; bottom: parent.bottom; margins: 8 }
+                    height: Math.min(24, parent.height / 4)
+                    Connections { target: hk; function onMetricPointsChanged() { widgetTrend.requestPaint() } }
+                    onVisibleChanged: if (visible) requestPaint()
+                    onPaint: {
+                        const ctx = getContext("2d")
+                        ctx.clearRect(0, 0, width, height)
+                        if (!hk.hasTrend || !root.pcConnected) return
+                        const kind = hk.key.action.metric
+                        const points = hk.metricPoints.slice(-30)
+                        const maxValue = kind === "fps" ? Math.max(1, ...points.map(p => p.fps || 0)) : 100
+                        ctx.strokeStyle = hk.darkInk ? "#d2e4ff" : "#3182f6"
+                        ctx.lineWidth = 2
+                        ctx.beginPath()
+                        let previous = false
+                        points.forEach((point, index) => {
+                            const value = point[kind]
+                            if (typeof value !== "number") { previous = false; return }
+                            const x = width * index / Math.max(1, points.length - 1)
+                            const y = height - 2 - (height - 4) * Math.min(1, Math.max(0, value / maxValue))
+                            if (previous) ctx.lineTo(x, y)
+                            else ctx.moveTo(x, y)
+                            previous = true
+                        })
+                        ctx.stroke()
+                    }
+                }
+                Grid {
+                    id: systemGrid
+                    visible: hk.isSystem
+                    anchors.centerIn: parent
+                    width: parent.width - 12
+                    columns: hk.spanX >= 4 ? 4 : hk.spanX === 1 && hk.spanY >= 4 ? 1 : 2
+                    spacing: 4
+                    Repeater {
+                        model: hk.isSystem ? ["cpu", "gpu", "ram", "fps"] : []
+                        delegate: Column {
+                            id: metricCell
+                            required property string modelData
+                            readonly property string ink: ({cpu:"#3182f6", gpu:"#15876b", ram:"#8252d4", fps:"#c45d15"})[modelData]
+                            readonly property bool wide: hk.spanX >= 4
+                            width: (systemGrid.width - (systemGrid.columns - 1) * systemGrid.spacing) / systemGrid.columns
+                            spacing: 3
+                            Label {
+                                width: parent.width
+                                horizontalAlignment: Text.AlignHCenter
+                                text: {
+                                    const latest = root.pcConnected && hk.metricPoints.length ? hk.metricPoints[hk.metricPoints.length - 1][metricCell.modelData] : null
+                                    const value = typeof latest === "number" ? Math.round(latest) + (metricCell.modelData === "fps" ? "" : "%") : "—"
+                                    return metricCell.modelData.toUpperCase() + (metricCell.wide ? "\n" : " ") + value
+                                }
+                                color: hk.darkInk ? "white" : metricCell.ink
+                                font.pixelSize: Math.max(10, Math.min(hk.side * 0.16, tileFace.height * 0.19))
+                                font.bold: true
+                                elide: Text.ElideRight
                             }
-                            Connections {
-                                target: root
-                                function onPcConnectedChanged() { metricSpark.requestPaint() }
-                            }
-                            onPaint: {
-                                const ctx = getContext("2d")
-                                ctx.clearRect(0, 0, width, height)
-                                if (!root.pcConnected) return
-                                const kind = metricCell.modelData
-                                const points = hk.metricPoints.slice(-30)
-                                const maxValue = kind === "fps" ? Math.max(1, ...points.map(p => p.fps || 0)) : 100
-                                ctx.strokeStyle = metricCell.ink
-                                ctx.lineWidth = 2
-                                ctx.beginPath()
-                                let previous = false
-                                points.forEach((point, index) => {
-                                    const value = point[kind]
-                                    if (typeof value !== "number") { previous = false; return }
-                                    const x = 1 + (width - 2) * index / Math.max(1, points.length - 1)
-                                    const y = height - 1 - (height - 2) * Math.min(1, Math.max(0, value / maxValue))
-                                    if (previous) ctx.lineTo(x, y)
-                                    else ctx.moveTo(x, y)
-                                    previous = true
-                                })
-                                ctx.stroke()
+                            Canvas {
+                                id: metricSpark
+                                visible: metricCell.wide
+                                width: parent.width * 0.78
+                                anchors.horizontalCenter: parent.horizontalCenter
+                                height: Math.max(8, Math.min(30, tileFace.height * 0.25))
+                                Connections {
+                                    target: hk
+                                    function onMetricPointsChanged() { metricSpark.requestPaint() }
+                                }
+                                Connections {
+                                    target: root
+                                    function onPcConnectedChanged() { metricSpark.requestPaint() }
+                                }
+                                onPaint: {
+                                    const ctx = getContext("2d")
+                                    ctx.clearRect(0, 0, width, height)
+                                    if (!root.pcConnected) return
+                                    const kind = metricCell.modelData
+                                    const points = hk.metricPoints.slice(-30)
+                                    const maxValue = kind === "fps" ? Math.max(1, ...points.map(p => p.fps || 0)) : 100
+                                    ctx.strokeStyle = metricCell.ink
+                                    ctx.lineWidth = 2
+                                    ctx.beginPath()
+                                    let previous = false
+                                    points.forEach((point, index) => {
+                                        const value = point[kind]
+                                        if (typeof value !== "number") { previous = false; return }
+                                        const x = 1 + (width - 2) * index / Math.max(1, points.length - 1)
+                                        const y = height - 1 - (height - 2) * Math.min(1, Math.max(0, value / maxValue))
+                                        if (previous) ctx.lineTo(x, y)
+                                        else ctx.moveTo(x, y)
+                                        previous = true
+                                    })
+                                    ctx.stroke()
+                                }
                             }
                         }
                     }
                 }
-            }
-            Rectangle {
-                anchors.horizontalCenter: parent.horizontalCenter
-                anchors.bottom: parent.bottom
-                anchors.bottomMargin: 6
-                width: Math.min(parent.width - 12, insideCaption.implicitWidth + 16)
-                height: insideCaption.implicitHeight + 8
-                visible: !!hk.appearance && hk.appearance.caption === "inside" && insideCaption.text.length > 0
-                radius: !hk.appearance || hk.appearance.caption_shape === "rounded" || !hk.appearance.caption_shape ? 6 : hk.appearance.caption_shape === "circle" ? height / 2 : 0
-                property color insideCaptionBackground: hk.appearance && hk.appearance.caption_background || "#191f28"
-                color: {
-                    const base = insideCaptionBackground
-                    return Qt.rgba(base.r, base.g, base.b, (hk.appearance && hk.appearance.caption_opacity || 0) / 100)
+                Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    anchors.bottom: parent.bottom
+                    anchors.bottomMargin: 6
+                    width: Math.min(parent.width - 12, insideCaption.implicitWidth + 16)
+                    height: insideCaption.implicitHeight + 8
+                    visible: !!hk.appearance && hk.appearance.caption === "inside" && insideCaption.text.length > 0
+                    radius: !hk.appearance || hk.appearance.caption_shape === "rounded" || !hk.appearance.caption_shape ? 6 : hk.appearance.caption_shape === "circle" ? height / 2 : 0
+                    property color insideCaptionBackground: hk.appearance && hk.appearance.caption_background || "#191f28"
+                    color: {
+                        const base = insideCaptionBackground
+                        return Qt.rgba(base.r, base.g, base.b, (hk.appearance && hk.appearance.caption_opacity || 0) / 100)
+                    }
+                    Label {
+                        id: insideCaption
+                        anchors.centerIn: parent
+                        width: Math.max(0, parent.width - 12)
+                        text: hk.key ? hk.key.label : ""
+                        horizontalAlignment: Text.AlignHCenter
+                        elide: Text.ElideRight
+                        font.family: hk.captionFont
+                        font.pixelSize: hk.appearance ? hk.appearance.size : 14
+                        font.bold: hk.appearance ? hk.appearance.bold : false
+                        color: hk.appearance ? hk.appearance.color : "#191f28"
+                    }
                 }
-                Label {
-                    id: insideCaption
-                    anchors.centerIn: parent
-                    width: Math.max(0, parent.width - 12)
-                    text: hk.key ? hk.key.label : ""
-                    horizontalAlignment: Text.AlignHCenter
-                    elide: Text.ElideRight
-                    font.family: hk.captionFont
-                    font.pixelSize: hk.appearance ? hk.appearance.size : 14
-                    font.bold: hk.appearance ? hk.appearance.bold : false
-                    color: hk.appearance ? hk.appearance.color : "#191f28"
-                }
-            }
-            // 스마트홈 페이지에서는 위의 스와이프 영역이 탭을 넘겨준다 / On the smart home page the swipe area forwards taps
-            MouseArea {
-                anchors.fill: parent
-                enabled: !!hk.key || hk.moving
-                preventStealing: hk.held
-                onPositionChanged: mouse => { if (hk.held) { const p = mapToItem(hk.parent, mouse.x, mouse.y); hk.movePointer(p.x, p.y) } }
-                onReleased: mouse => { if (hk.held) { const p = mapToItem(hk.parent, mouse.x, mouse.y); hk.releasePointer(p.x, p.y) } }
-                onPressed: hk.held = false
-                onPressAndHold: { if (hk.key) { hk.held = true; hk.startMove() } }
-                onClicked: {
-                    if (hk.held) { hk.held = false; return }
-                    if (hk.moving) hk.chooseDestination()
-                    else if (hk.key) root.pressHubKey(hk.pageId, hk.key)
+                // 스마트홈 페이지에서는 위의 스와이프 영역이 탭을 넘겨준다 / On the smart home page the swipe area forwards taps
+                MouseArea {
+                    anchors.fill: parent
+                    enabled: !!hk.key || hk.moving
+                    preventStealing: hk.held
+                    onPositionChanged: mouse => { if (hk.held) { const p = mapToItem(hk.parent, mouse.x, mouse.y); hk.movePointer(p.x, p.y) } }
+                    onReleased: mouse => { if (hk.held) { const p = mapToItem(hk.parent, mouse.x, mouse.y); hk.releasePointer(p.x, p.y) } }
+                    onPressed: hk.held = false
+                    onPressAndHold: { if (hk.key) { hk.held = true; hk.startMove() } }
+                    onClicked: {
+                        if (hk.held) { hk.held = false; return }
+                        if (hk.moving) hk.chooseDestination()
+                        else if (hk.key) root.pressHubKey(hk.pageId, hk.key)
+                    }
                 }
             }
         }
