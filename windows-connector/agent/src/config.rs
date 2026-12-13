@@ -48,6 +48,7 @@ pub struct Config {
     pub commands: Vec<CommandEntry>,
     pub hotkeys: Vec<HotkeyEntry>,
     pub profile_programs: Vec<String>,
+    pub wow_minimap: bool,
     pub presentmon_path: Option<PathBuf>,
 }
 
@@ -61,6 +62,7 @@ impl Default for Config {
             commands: Vec::new(),
             hotkeys: Vec::new(),
             profile_programs: Vec::new(),
+            wow_minimap: false,
             presentmon_path: None,
         }
     }

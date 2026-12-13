@@ -180,6 +180,10 @@ pub async fn deck_save(
         .config()
         .update(|c| {
             c.presentmon_path = presentmon_path;
+            c.wow_minimap = layout.pages.iter().any(|p| {
+                p.program.as_deref().is_some_and(|exe| exe.eq_ignore_ascii_case("Wow.exe"))
+                    && p.keys.iter().any(|k| matches!(k.action, KeyAction::Metric { metric: toss_proto::deck::MetricKind::Minimap }))
+            });
             c.profile_programs = layout.pages.iter().filter_map(|page| page.program.clone()).collect();
             c.hotkeys = layout
                 .pages

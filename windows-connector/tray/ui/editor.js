@@ -29,7 +29,7 @@ const DOMAIN_NAMES = {
   vacuum: "청소기", humidifier: "가습기", siren: "사이렌",
 };
 
-const METRICS = {cpu:"CPU", gpu:"GPU", ram:"RAM", fps:"FPS", system:"PC 성능 통합", clock:"시계", date:"날짜", calendar:"시계·날짜"};
+const METRICS = {minimap:"와우 미니맵",cpu:"CPU", gpu:"GPU", ram:"RAM", fps:"FPS", system:"PC 성능 통합", clock:"시계", date:"날짜", calendar:"시계·날짜"};
 const readOnly = (action) => ["sensor", "weather", "metric"].includes(action.type);
 let layout = null;
 let hubImages = new Set();
@@ -76,7 +76,7 @@ const needsHubUpdate = () => layout && hubDeckSchema !== null && layout.version 
 
 function markDirty() {
   dirty = true;
-  layout.version = layout.pages.some((p) => p.id.startsWith("page-")) ? 3 : layout.pages.some((p) => p.keys.some((k) => k.width || k.height || k.appearance || ["photo","immich","web","text_input","hotkey"].includes(k.action.type) || readOnly(k.action))) ? 2 : 1;
+  layout.version = layout.pages.some((p) => p.keys.some((k) => k.action.metric === "minimap")) ? 4 : layout.pages.some((p) => p.id.startsWith("page-")) ? 3 : layout.pages.some((p) => p.keys.some((k) => k.width || k.height || k.appearance || ["photo","immich","web","text_input","hotkey"].includes(k.action.type) || readOnly(k.action))) ? 2 : 1;
   $("save").disabled = !connected || needsHubUpdate();
   say(needsHubUpdate() ? "2호기 수신기를 업데이트해 주세요" : "저장하지 않은 변경이 있어요");
 }
@@ -113,7 +113,7 @@ async function load() {
 
 // ---------- 그리드 / grid ----------
 const smartHomeActions = new Set(["none", "ha", "sensor", "weather", "clock", "date", "calendar", "photo", "immich"]);
-const canAddAction = (kind) => pageId !== "home" || smartHomeActions.has(kind);
+const canAddAction = (kind) => kind === "minimap" ? page()?.program?.toLowerCase() === "wow.exe" : pageId !== "home" || smartHomeActions.has(kind);
 
 function renderWidgetCatalog() {
   selectedWidget = null;
@@ -467,7 +467,7 @@ function placeEntity(id, slot) {
   renderHaCatalog();
 }
 
-const preferredWidgetWidths = { weather: 2, system: 4, photo: 2, immich: 2, calendar: 2 };
+const preferredWidgetWidths = { minimap: 2, weather: 2, system: 4, photo: 2, immich: 2, calendar: 2 };
 
 function placeWidget(kind, slot) {
   if (!kind || !layout || !canAddAction(kind)) return;
@@ -480,7 +480,7 @@ function placeWidget(kind, slot) {
   const available = Math.min(preferred, p.columns - slot % p.columns);
   for (let width = available; width > 0; width--) {
     const footprint = width > 1 ? { width } : {};
-    if (["photo","immich"].includes(kind) && fits([...p.keys, { slot, ...footprint, height:2 }], p.columns, p.rows)) footprint.height = 2;
+    if (["photo","immich","minimap"].includes(kind) && fits([...p.keys, { slot, ...footprint, height:2 }], p.columns, p.rows)) footprint.height = 2;
     if (!fits([...p.keys, { slot, ...footprint }], p.columns, p.rows)) continue;
     addKey(slot, footprint);
     setAction(kind);

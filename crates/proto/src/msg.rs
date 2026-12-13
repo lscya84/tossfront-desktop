@@ -156,6 +156,8 @@ pub struct Metrics {
     pub cpu: Option<f32>,
     pub foreground: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub minimap_bmp: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub running_profiles: Option<Vec<String>>,
     pub fps: Option<f32>,
     pub cpu_temp: Option<f32>,

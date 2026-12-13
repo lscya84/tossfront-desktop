@@ -416,6 +416,7 @@ Window {
         readonly property bool weatherAtNight: weatherCondition === "clear-night"
             || !!(root.hub.ha && root.hub.ha.ok && root.hub.ha.states
                 && root.hub.ha.states["sun.sun"] && root.hub.ha.states["sun.sun"].state === "below_horizon")
+        readonly property bool isMinimap: !!(key && key.action && key.action.type === "metric" && key.action.metric === "minimap")
         readonly property bool isSystem: !!(key && key.action && key.action.type === "metric" && key.action.metric === "system")
         readonly property var metricPoints: key && key.action.type === "metric" ? (root.hub.metrics || []) : []
         readonly property string widgetSymbol: {
@@ -430,6 +431,7 @@ Window {
         readonly property string sensorValue: {
             if (key && key.action.type === "metric") {
                 const metric = key.action.metric
+                if (metric === "minimap") return "와우 활성화 대기"
                 if (metric === "calendar") return Qt.formatTime(root.clock, "HH:mm") + "\n" + root.clock.toLocaleDateString(Qt.locale("ko_KR"), expanded ? "M월 d일 dddd" : "M월 d일")
                 if (metric === "clock") return Qt.formatTime(root.clock, "HH:mm")
                 if (metric === "date") return Qt.formatDate(root.clock, expanded ? "yyyy.MM.dd ddd" : "MM.dd")
@@ -529,6 +531,13 @@ Window {
                 }
                 Image {
                     anchors.fill: parent
+                    visible: hk.isMinimap && !!root.hub.minimap_bmp
+                    source: visible ? "data:image/bmp;base64," + root.hub.minimap_bmp : ""
+                    fillMode: Image.PreserveAspectFit
+                    cache: false
+                }
+                Image {
+                    anchors.fill: parent
                     visible: !hk.isSensor && !!(hk.key && (hk.key.image || hk.key.action.type === "immich"))
                     cache: !hk.isPhoto
                     source: hk.key && hk.key.action.type === "immich" && hk.key.action.album ? "http://127.0.0.1:47821/immich/" + hk.key.action.album + "?t=" + Math.floor(root.clock.getTime()/30000) : hk.key && hk.key.image ? "http://127.0.0.1:47821/img/" + hk.key.image : ""
@@ -562,7 +571,7 @@ Window {
                 Label {
                     anchors.centerIn: parent
                     width: parent.width - 14
-                    visible: !hk.isWeather && !hk.isSystem && !!(hk.key && (hk.isSensor || (!hk.key.image && !hk.appearance)))
+                    visible: !hk.isWeather && !hk.isSystem && !(hk.isMinimap && root.hub.minimap_bmp) && !!(hk.key && (hk.isSensor || (!hk.key.image && !hk.appearance)))
                     text: hk.isSensor ? ((hk.widgetSymbol && !hk.isWeather ? hk.widgetSymbol + " " : "") + (hk.expanded && !hk.appearance ? hk.key.label + "\n" + hk.sensorValue + (hk.spanY > 1 && hk.sensorValue === "—" ? "\n값 없음" : "") : hk.sensorValue)) : hk.key ? hk.key.label : ""
                     horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; maximumLineCount: hk.isSensor && (hk.spanY > 1 || (hk.expanded && hk.key.action.metric === "system")) ? 3 : 2; elide: Text.ElideRight
                     font.pixelSize: Math.max(17, hk.side * (hk.isSensor && hk.expanded ? 0.20 : 0.15)); font.bold: true

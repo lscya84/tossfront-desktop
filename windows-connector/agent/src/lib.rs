@@ -9,6 +9,8 @@ pub use foreground::running_programs;
 mod fps;
 pub mod media;
 pub mod metrics;
+#[cfg(windows)]
+mod minimap;
 pub mod secret;
 pub mod status;
 pub mod volume;

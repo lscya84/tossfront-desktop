@@ -23,7 +23,7 @@ fn one() -> u32 {
 impl Default for DeckLayout {
     fn default() -> Self {
         Self {
-            version: 3,
+            version: 4,
             pages: vec![
                 DeckPage { id: "deck".into(), name: "스트림덱".into(), program: None, columns: 4, rows: 3, keys: vec![] },
                 DeckPage { id: "home".into(), name: "스마트홈".into(), program: None, columns: 3, rows: 3, keys: vec![] },
@@ -172,6 +172,7 @@ pub enum MetricKind {
     Gpu,
     Ram,
     Fps,
+    Minimap,
     System,
     Clock,
     Calendar,
@@ -234,7 +235,7 @@ pub fn valid_input_text(text: &str) -> bool {
 impl DeckLayout {
     /// 저장 전 검사 / Validate before saving.
     pub fn validate(&self) -> Result<(), String> {
-        if !(1..=3).contains(&self.version) {
+        if !(1..=4).contains(&self.version) {
             return Err("지원하지 않는 배치 형식".into());
         }
         let mut ids = std::collections::HashSet::new();
@@ -257,6 +258,11 @@ impl DeckLayout {
             let cells = p.columns as u16 * p.rows as u16;
             let mut used = std::collections::HashSet::new();
             for k in &p.keys {
+                if matches!(k.action, KeyAction::Metric { metric: MetricKind::Minimap })
+                    && (self.version < 4 || !p.program.as_deref().is_some_and(|exe| exe.eq_ignore_ascii_case("Wow.exe")))
+                {
+                    return Err("미니맵은 WOW 앱 프로필에서만 지원합니다".into());
+                }
                 if k.slot >= cells {
                     return Err(format!("{}: 칸 밖의 버튼 / key outside grid", k.label));
                 }

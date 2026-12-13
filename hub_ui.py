@@ -25,6 +25,7 @@ lock = threading.Lock()
 volumes = {}
 power = {}
 metric_history = {}
+minimap_frames = {}
 peer_versions = {}
 updater = {"current": None, "latest": None, "status": "idle"}
 
@@ -73,6 +74,11 @@ def watch():
                             samples = metric_history.setdefault(event["fingerprint"], [])
                             fps = m.get("fps")
                             foreground = m.get("foreground")
+                            frame = m.get("minimap_bmp")
+                            if isinstance(foreground, str) and foreground.lower() == "wow.exe" and isinstance(frame, str) and len(frame) <= 66000 and re.fullmatch(r"[A-Za-z0-9+/=]+", frame):
+                                minimap_frames[event["fingerprint"]] = (time.monotonic(), frame)
+                            else:
+                                minimap_frames.pop(event["fingerprint"], None)
                             running = m.get("running_profiles")
                             if samples and samples[-1].get("foreground") != foreground:
                                 for sample in samples:
@@ -83,6 +89,7 @@ def watch():
                                             "running_profiles": [x for x in running if isinstance(x, str)] if isinstance(running, list) else None})
                             del samples[:-30]
                         elif kind == "disconnected":
+                            minimap_frames.pop(event.get("fingerprint"), None)
                             peer_versions.pop(event.get("fingerprint"), None)
                             volumes.pop(event.get("fingerprint"), None)
                             power.pop(event.get("fingerprint"), None)
@@ -98,6 +105,7 @@ def watch():
             volumes.clear()
             power.clear()
             metric_history.clear()
+            minimap_frames.clear()
             peer_versions.clear()
         time.sleep(1)
 
@@ -461,6 +469,8 @@ class Handler(BaseHTTPRequestHandler):
                 value["volume"] = volumes.get(devices[0]) if len(devices) == 1 else None
                 value["shutdown_at"] = power.get(devices[0]) if len(devices) == 1 else None
                 value["metrics"] = list(metric_history.get(devices[0], ())) if len(devices) == 1 else []
+                frame = minimap_frames.get(devices[0]) if len(devices) == 1 else None
+                value["minimap_bmp"] = frame[1] if frame and time.monotonic() - frame[0] < 2.5 else None
             value["deck"] = load_deck()
             value["layout"] = hub_layout()
             value["layout_saved"] = hub_layout_saved()
