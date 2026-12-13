@@ -921,27 +921,13 @@ Window {
                 width: parent.width
                 readonly property real tileGap: root.deckGap
                 readonly property real tileSide: (width - 4 * tileGap) / 5
-                readonly property color panelColor: "#e7e9ed"
-                readonly property real tabSpace: profileTabs.visible ? profileTabs.height : 0
-                readonly property real panelPadding: profileTabs.visible ? 16 : 0
-                readonly property real panelBottomPadding: profileTabs.visible ? 32 : 0
-                readonly property real panelHeight: panelPadding + panelBottomPadding + (root.useHubDeck ? hubDeckGrid.height : 3 * tileSide + 2 * tileGap) + (deckHint.visible ? 38 : 0)
-                height: panelHeight + tabSpace
-                Rectangle {
-                    visible: profileTabs.visible
-                    width: parent.width; height: deckGridSection.panelHeight
-                    radius: 22
-                    color: deckGridSection.panelColor
-                    Rectangle {
-                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
-                        height: parent.radius
-                        color: parent.color
-                    }
-                }
+                readonly property real tabSpace: profileTabs.visible ? profileTabs.height + tileGap : 0
+                readonly property real gridHeight: (root.useHubDeck ? hubDeckGrid.height : 3 * tileSide + 2 * tileGap) + (deckHint.visible ? 38 : 0)
+                height: gridHeight + tabSpace
                 Flickable {
                     id: profileTabs
                     visible: root.appProfiles.length > 0
-                    y: deckGridSection.panelHeight - 1
+                    y: deckGridSection.gridHeight + deckGridSection.tileGap
                     z: 2
                     width: parent.width; height: 54
                     clip: true; contentWidth: tabStrip.width; contentHeight: height
@@ -958,12 +944,9 @@ Window {
                                 readonly property bool active: root.selectedDeckTab === modelData.id
                                 width: Math.max(84, Math.min(235, tabLabel.implicitWidth + 34))
                                 height: 54; radius: 17
-                                color: active ? deckGridSection.panelColor : "#f8fafc"
-                                Rectangle {
-                                    visible: profileTab.active
-                                    anchors {top: parent.top; left: parent.left; right: parent.right}
-                                    height: 18; color: parent.color
-                                }
+                                color: "transparent"
+                                border.width: active ? 2 : 1
+                                border.color: active ? "#3182f6" : "#c6cdd6"
                                 Accessible.role: Accessible.Button
                                 Accessible.name: modelData.title
                                 Accessible.onPressAction: root.selectedDeckTab = modelData.id
@@ -989,20 +972,17 @@ Window {
                     id: hubDeckGrid
                     visible: root.useHubDeck
                     width: parent.width
-                    y: deckGridSection.panelPadding
-                    cardSurface: profileTabs.visible ? deckGridSection.panelColor : root.deckSurface
                     page: root.hubDeckPage
-                    maxHeight: homeGrid.maxHeight - deckGridSection.tabSpace - deckGridSection.panelPadding - deckGridSection.panelBottomPadding
+                    maxHeight: homeGrid.maxHeight - deckGridSection.tabSpace
                 }
                 Label {
                     id: deckHint
-                    y: deckGridSection.panelPadding
                     visible: root.moveSlot >= 0 || root.deckNotice !== ""
                     text: root.moveSlot >= 0 ? "옮길 위치를 선택하세요" : root.deckNotice
                     font.pixelSize: 22; color: "#4e5968"
                 }
                 Grid {
-                    y: deckGridSection.panelPadding + (deckHint.visible ? 38 : 0)
+                    y: deckHint.visible ? 38 : 0
                     visible: !root.useHubDeck
                     width: parent.width; columns: 5; spacing: deckGridSection.tileGap
                     Repeater {
