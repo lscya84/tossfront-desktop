@@ -97,6 +97,7 @@ async function load() {
     layout = d.layout;
     if (!page()) pageId = "deck";
     $("presentmon").value = d.presentmon_path || "";
+    $("minimap-fps").value = String(d.minimap_fps || 5);
     hubImages = new Set(d.images);
     progs = {};
     for (const c of d.commands) if (c.name.startsWith("k-")) progs[c.name] = { program: c.program, args: c.args || [] };
@@ -138,6 +139,7 @@ function renderAll() {
   renderHaCatalog();
   $("profile-fields").hidden = p.program === undefined;
   $("profile-program").textContent = p.program || "";
+  $("minimap-fps-row").hidden = p.program?.toLowerCase() !== "wow.exe";
   $("profile-name").value = p.program ? customProfileName(p) : "";
 
   $("cols").value = p.columns;
@@ -291,6 +293,7 @@ $("fps-permission").onclick = async () => {
   }
 };
 
+$("minimap-fps").onchange = () => { if (layout) markDirty(); };
 $("presentmon").oninput = () => { if (layout) markDirty(); };
 
 function deviceGridGeometry(p) {
@@ -1352,7 +1355,7 @@ $("save").onclick = async () => {
           const prog = progs[k.id] || { program: "", args: [] };
           programs.push({ key: k.id, label: k.label || "버튼", program: prog.program, args: prog.args || [] });
         }
-    await invoke("deck_save", { layout, images, programs, presentmonPath: $("presentmon").value.trim() });
+    await invoke("deck_save", { layout, images, programs, presentmonPath: $("presentmon").value.trim(), minimapFps: Number($("minimap-fps").value) });
     for (const s of needed) hubImages.add(s);
     dirty = false;
     say("저장했어요");

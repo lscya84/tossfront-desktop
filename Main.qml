@@ -84,7 +84,7 @@ Window {
         && hubDeckPage.keys.some(k => k.action && k.action.metric === "minimap")
     onWantsMinimapChanged: if (!wantsMinimap) liveMinimap = ""
     Timer {
-        interval: 200; repeat: true
+        interval: 66; repeat: true
         running: root.wantsMinimap && !root.previewMode
         onTriggered: {
             if (root.minimapRequest) return

@@ -227,6 +227,8 @@ async fn session(
             .is_some_and(|v| v >= (0, 8, 30));
     #[cfg(windows)]
     let mut minimap_shown = false;
+    #[cfg(windows)]
+    let mut minimap_period = Duration::from_millis(200);
     let mut minimap_iv = interval(Duration::from_millis(200));
     minimap_iv.set_missed_tick_behavior(MissedTickBehavior::Skip);
     let mut metrics_iv = interval(Duration::from_millis(cfg.metrics_ms));
@@ -300,6 +302,13 @@ async fn session(
                 #[cfg(windows)]
                 {
                     let local = ctx.config.load();
+                    let fps = match local.minimap_fps { 10 => 10, 15 => 15, _ => 5 };
+                    let period = Duration::from_millis(1000_u64.div_ceil(fps));
+                    if minimap_period != period {
+                        minimap_period = period;
+                        minimap_iv = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
+                        minimap_iv.set_missed_tick_behavior(MissedTickBehavior::Skip);
+                    }
                     let window = local.wow_minimap.then(crate::foreground::current).flatten()
                         .filter(|app| app.program.eq_ignore_ascii_case("Wow.exe")).map(|app| app.window);
                     if window.is_none() && minimap_shown {

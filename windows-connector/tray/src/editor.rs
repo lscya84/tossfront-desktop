@@ -63,6 +63,7 @@ pub struct DeckData {
     images: Vec<String>,
     commands: Vec<CommandEntry>,
     presentmon_path: Option<std::path::PathBuf>,
+    minimap_fps: u8,
 }
 
 #[tauri::command]
@@ -75,7 +76,7 @@ pub async fn deck_load(state: State<'_, AppState>) -> Result<DeckData, String> {
     match state.agent.request(HubRequest::GetDeck).await.map_err(|e| e.to_string())? {
         HubReply::Deck { layout, images } => {
             let cfg = state.agent.config().load();
-            Ok(DeckData { layout, images, commands: cfg.commands, presentmon_path: cfg.presentmon_path })
+            Ok(DeckData { layout, images, commands: cfg.commands, presentmon_path: cfg.presentmon_path, minimap_fps: cfg.minimap_fps })
         }
         other => Err(format!("예상 못한 응답 / unexpected: {other:?}")),
     }
@@ -113,7 +114,11 @@ pub async fn deck_save(
     images: Vec<ImageIn>,
     programs: Vec<ProgramIn>,
     presentmon_path: Option<String>,
+    minimap_fps: Option<u8>,
 ) -> Result<(), String> {
+    if minimap_fps.is_some_and(|fps| !matches!(fps, 5 | 10 | 15)) {
+        return Err("미니맵 프레임은 5, 10, 15 중 선택해 주세요".into());
+    }
     if state.agent.status().borrow().hub_deck_schema.is_some_and(|schema| layout.version > schema) {
         return Err("2호기 수신기를 업데이트해 주세요".into());
     }
@@ -180,6 +185,9 @@ pub async fn deck_save(
         .config()
         .update(|c| {
             c.presentmon_path = presentmon_path;
+            if let Some(fps) = minimap_fps {
+                c.minimap_fps = fps;
+            }
             c.wow_minimap = layout.pages.iter().any(|p| {
                 p.program.as_deref().is_some_and(|exe| exe.eq_ignore_ascii_case("Wow.exe"))
                     && p.keys.iter().any(|k| matches!(k.action, KeyAction::Metric { metric: toss_proto::deck::MetricKind::Minimap }))
