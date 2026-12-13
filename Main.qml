@@ -921,16 +921,22 @@ Window {
                 width: parent.width
                 readonly property real tileGap: root.deckGap
                 readonly property real tileSide: (width - 4 * tileGap) / 5
-                readonly property color panelColor: "#e2eaf5"
+                readonly property color panelColor: "#e7e9ed"
                 readonly property real tabSpace: profileTabs.visible ? profileTabs.height : 0
                 readonly property real panelPadding: profileTabs.visible ? 16 : 0
-                readonly property real panelHeight: 2 * panelPadding + (root.useHubDeck ? hubDeckGrid.height : 3 * tileSide + 2 * tileGap) + (deckHint.visible ? 38 : 0)
+                readonly property real panelBottomPadding: profileTabs.visible ? 32 : 0
+                readonly property real panelHeight: panelPadding + panelBottomPadding + (root.useHubDeck ? hubDeckGrid.height : 3 * tileSide + 2 * tileGap) + (deckHint.visible ? 38 : 0)
                 height: panelHeight + tabSpace
                 Rectangle {
                     visible: profileTabs.visible
                     width: parent.width; height: deckGridSection.panelHeight
                     radius: 22
                     color: deckGridSection.panelColor
+                    Rectangle {
+                        anchors { left: parent.left; right: parent.right; bottom: parent.bottom }
+                        height: parent.radius
+                        color: parent.color
+                    }
                 }
                 Flickable {
                     id: profileTabs
@@ -986,7 +992,7 @@ Window {
                     y: deckGridSection.panelPadding
                     cardSurface: profileTabs.visible ? deckGridSection.panelColor : root.deckSurface
                     page: root.hubDeckPage
-                    maxHeight: homeGrid.maxHeight - deckGridSection.tabSpace - 2 * deckGridSection.panelPadding
+                    maxHeight: homeGrid.maxHeight - deckGridSection.tabSpace - deckGridSection.panelPadding - deckGridSection.panelBottomPadding
                 }
                 Label {
                     id: deckHint
