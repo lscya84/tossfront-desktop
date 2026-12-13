@@ -504,21 +504,50 @@ Window {
                         GradientStop { position: 1; color: hk.weatherAtNight ? "#55101928" : "#00101928" }
                     }
                 }
-                Image {
+                Item {
                     id: minimapImage
                     anchors.fill: parent
-                    visible: hk.isMinimap && !!(root.hub.minimap_png || root.hub.minimap_bmp)
-                    source: !visible ? "" : root.hub.minimap_png
-                        ? "data:image/png;base64," + root.hub.minimap_png
-                        : "data:image/bmp;base64," + root.hub.minimap_bmp
-                    fillMode: Image.PreserveAspectCrop
-                    smooth: true
                     clip: true
-                    cache: false
+                    property int front: -1
+                    readonly property bool ready: front >= 0
+                    readonly property string frame: !hk.isMinimap ? "" : root.hub.minimap_png
+                        ? "data:image/png;base64," + root.hub.minimap_png
+                        : root.hub.minimap_bmp ? "data:image/bmp;base64," + root.hub.minimap_bmp : ""
+                    function queueFrame() {
+                        if (frame === "") {
+                            front = -1
+                            first.source = ""
+                            second.source = ""
+                        } else {
+                            const next = front === 0 ? second : first
+                            next.source = frame
+                            if (next.status === Image.Ready) front = next === first ? 0 : 1
+                        }
+                    }
+                    onFrameChanged: queueFrame()
+                    Component.onCompleted: queueFrame()
+                    Image {
+                        id: first
+                        anchors.fill: parent
+                        visible: minimapImage.front === 0
+                        asynchronous: true
+                        fillMode: Image.PreserveAspectCrop
+                        cache: false
+                        onStatusChanged: if (status === Image.Ready && String(source) === minimapImage.frame) minimapImage.front = 0
+                    }
+                    Image {
+                        id: second
+                        anchors.fill: parent
+                        visible: minimapImage.front === 1
+                        asynchronous: true
+                        fillMode: Image.PreserveAspectCrop
+                        cache: false
+                        onStatusChanged: if (status === Image.Ready && String(source) === minimapImage.frame) minimapImage.front = 1
+                    }
                 }
                 // Paint only the corner cutouts; never composite over the straight edges.
                 Repeater {
-                    model: (weatherFilm.visible || minimapImage.status === Image.Ready) && tileFace.radius > 0 ? 4 : 0
+                    model: (weatherFilm.visible || minimapImage.ready) && tileFace.radius > 0 ? 4 : 0
                     delegate: Canvas {
                         required property int index
                         width: Math.min(tileFace.radius, tileFace.width / 2, tileFace.height / 2)
@@ -576,7 +605,7 @@ Window {
                 Label {
                     anchors.centerIn: parent
                     width: parent.width - 14
-                    visible: !hk.isWeather && !hk.isSystem && !(hk.isMinimap && minimapImage.status === Image.Ready) && !!(hk.key && (hk.isSensor || (!hk.key.image && !hk.appearance)))
+                    visible: !hk.isWeather && !hk.isSystem && !(hk.isMinimap && minimapImage.ready) && !!(hk.key && (hk.isSensor || (!hk.key.image && !hk.appearance)))
                     text: hk.isSensor ? ((hk.widgetSymbol && !hk.isWeather ? hk.widgetSymbol + " " : "") + (hk.expanded && !hk.appearance ? hk.key.label + "\n" + hk.sensorValue + (hk.spanY > 1 && hk.sensorValue === "—" ? "\n값 없음" : "") : hk.sensorValue)) : hk.key ? hk.key.label : ""
                     horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; maximumLineCount: hk.isSensor && (hk.spanY > 1 || (hk.expanded && hk.key.action.metric === "system")) ? 3 : 2; elide: Text.ElideRight
                     font.pixelSize: Math.max(17, hk.side * (hk.isSensor && hk.expanded ? 0.20 : 0.15)); font.bold: true

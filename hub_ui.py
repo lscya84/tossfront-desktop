@@ -78,7 +78,7 @@ def watch():
                             frame = png or m.get("minimap_bmp")
                             if isinstance(foreground, str) and foreground.lower() == "wow.exe" and isinstance(frame, str) and len(frame) <= (280000 if png else 66000) and re.fullmatch(r"[A-Za-z0-9+/=]+", frame):
                                 minimap_frames[event["fingerprint"]] = (time.monotonic(), frame, bool(png))
-                            else:
+                            elif not isinstance(foreground, str) or foreground.lower() != "wow.exe":
                                 minimap_frames.pop(event["fingerprint"], None)
                             running = m.get("running_profiles")
                             if samples and samples[-1].get("foreground") != foreground:
@@ -471,8 +471,8 @@ class Handler(BaseHTTPRequestHandler):
                 value["shutdown_at"] = power.get(devices[0]) if len(devices) == 1 else None
                 value["metrics"] = list(metric_history.get(devices[0], ())) if len(devices) == 1 else []
                 frame = minimap_frames.get(devices[0]) if len(devices) == 1 else None
-                value["minimap_bmp"] = frame[1] if frame and not frame[2] and time.monotonic() - frame[0] < 2.5 else None
-                value["minimap_png"] = frame[1] if frame and frame[2] and time.monotonic() - frame[0] < 2.5 else None
+                value["minimap_bmp"] = frame[1] if frame and not frame[2] and time.monotonic() - frame[0] < 4 else None
+                value["minimap_png"] = frame[1] if frame and frame[2] and time.monotonic() - frame[0] < 4 else None
             value["deck"] = load_deck()
             value["layout"] = hub_layout()
             value["layout_saved"] = hub_layout_saved()
