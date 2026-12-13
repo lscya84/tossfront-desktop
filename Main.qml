@@ -169,6 +169,8 @@ Window {
             selectedDeckTab = foregroundDeckTab
     }
     function profileTabName(profile) {
+        const title = (profile.name || "").trim()
+        if (title && title !== "앱 프로필") return title
         const name = profile.program.replace(/\.exe$/i, "")
         return /^wow(?:classic|t)?$/i.test(name) ? name.toUpperCase() : name
     }
@@ -375,6 +377,7 @@ Window {
     // One hub-layout key; images arrive already masked by the PC editor.
     component HubKey: Item {
         id: hk
+        property color cardSurface: root.deckSurface
         property var key: null
         property string pageId: ""
         property real side: 100
@@ -510,7 +513,7 @@ Window {
                             c.clearRect(0, 0, r, r)
                             c.translate(index % 2 ? r : 0, index >= 2 ? r : 0)
                             c.scale(index % 2 ? -1 : 1, index >= 2 ? -1 : 1)
-                            c.fillStyle = root.deckSurface
+                            c.fillStyle = hk.cardSurface
                             c.beginPath()
                             c.moveTo(0, 0); c.lineTo(r, 0)
                             c.arc(r, r, r, -Math.PI / 2, -Math.PI, true)
@@ -715,6 +718,7 @@ Window {
     }
     component HubGrid: Item {
         id: hg
+        property color cardSurface: root.deckSurface
         property var page: null
         property string moveKey: ""
         property int originSlot: -1
@@ -777,6 +781,7 @@ Window {
                     visible: !hg.covered(index)
                     key: hg.keyAt(index)
                     pageId: hg.page ? hg.page.id : ""
+                    cardSurface: hg.cardSurface
                     moving: hg.moveKey !== ""
                     selected: !!key && hg.moveKey === key.id
                     dragOffset: selected ? hg.dragDelta : Qt.point(0, 0)
@@ -916,11 +921,22 @@ Window {
                 width: parent.width
                 readonly property real tileGap: root.deckGap
                 readonly property real tileSide: (width - 4 * tileGap) / 5
-                readonly property real tabSpace: profileTabs.visible ? profileTabs.height + 16 : 0
-                height: tabSpace + (root.useHubDeck ? hubDeckGrid.height : 3 * tileSide + 2 * tileGap) + (deckHint.visible ? 38 : 0)
+                readonly property color panelColor: "#e2eaf5"
+                readonly property real tabSpace: profileTabs.visible ? profileTabs.height : 0
+                readonly property real panelPadding: profileTabs.visible ? 16 : 0
+                readonly property real panelHeight: 2 * panelPadding + (root.useHubDeck ? hubDeckGrid.height : 3 * tileSide + 2 * tileGap) + (deckHint.visible ? 38 : 0)
+                height: panelHeight + tabSpace
+                Rectangle {
+                    visible: profileTabs.visible
+                    width: parent.width; height: deckGridSection.panelHeight
+                    radius: 22
+                    color: deckGridSection.panelColor
+                }
                 Flickable {
                     id: profileTabs
                     visible: root.appProfiles.length > 0
+                    y: deckGridSection.panelHeight - 1
+                    z: 2
                     width: parent.width; height: 54
                     clip: true; contentWidth: tabStrip.width; contentHeight: height
                     flickableDirection: Flickable.HorizontalFlick
@@ -936,7 +952,12 @@ Window {
                                 readonly property bool active: root.selectedDeckTab === modelData.id
                                 width: Math.max(84, Math.min(235, tabLabel.implicitWidth + 34))
                                 height: 54; radius: 17
-                                color: active ? "#3182f6" : "#e8edf3"
+                                color: active ? deckGridSection.panelColor : "#f8fafc"
+                                Rectangle {
+                                    visible: profileTab.active
+                                    anchors {top: parent.top; left: parent.left; right: parent.right}
+                                    height: 18; color: parent.color
+                                }
                                 Accessible.role: Accessible.Button
                                 Accessible.name: modelData.title
                                 Accessible.onPressAction: root.selectedDeckTab = modelData.id
@@ -950,7 +971,7 @@ Window {
                                     width: parent.width - 24
                                     horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
                                     text: profileTab.modelData.title
-                                    color: profileTab.active ? "white" : "#4e5968"
+                                    color: profileTab.active ? "#1769d1" : "#4e5968"
                                     font.pixelSize: 22; font.weight: Font.DemiBold
                                 }
                                 TapHandler { onTapped: root.selectedDeckTab = profileTab.modelData.id }
@@ -962,19 +983,20 @@ Window {
                     id: hubDeckGrid
                     visible: root.useHubDeck
                     width: parent.width
-                    y: deckGridSection.tabSpace
+                    y: deckGridSection.panelPadding
+                    cardSurface: profileTabs.visible ? deckGridSection.panelColor : root.deckSurface
                     page: root.hubDeckPage
-                    maxHeight: homeGrid.maxHeight - deckGridSection.tabSpace
+                    maxHeight: homeGrid.maxHeight - deckGridSection.tabSpace - 2 * deckGridSection.panelPadding
                 }
                 Label {
                     id: deckHint
-                    y: deckGridSection.tabSpace
+                    y: deckGridSection.panelPadding
                     visible: root.moveSlot >= 0 || root.deckNotice !== ""
                     text: root.moveSlot >= 0 ? "옮길 위치를 선택하세요" : root.deckNotice
                     font.pixelSize: 22; color: "#4e5968"
                 }
                 Grid {
-                    y: deckGridSection.tabSpace + (deckHint.visible ? 38 : 0)
+                    y: deckGridSection.panelPadding + (deckHint.visible ? 38 : 0)
                     visible: !root.useHubDeck
                     width: parent.width; columns: 5; spacing: deckGridSection.tileGap
                     Repeater {
@@ -1155,7 +1177,13 @@ Window {
         property real startX: 0
         property real startY: 0
         property bool swiped: false
-        onPressed: (mouse) => { startX = mouse.x; startY = mouse.y; swiped = false }
+        onPressed: (mouse) => {
+            if (root.homePage === 0 && profileTabs.visible) {
+                const point = profileTabs.mapFromItem(pageSwipeArea, mouse.x, mouse.y)
+                if (profileTabs.contains(point)) { mouse.accepted = false; return }
+            }
+            startX = mouse.x; startY = mouse.y; swiped = false
+        }
         onPositionChanged: mouse => {
             const grid = root.homePage === 0 ? hubDeckGrid : homeGrid
             if (grid.moveKey && Math.hypot(mouse.x - startX, mouse.y - startY) >= 25)

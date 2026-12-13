@@ -138,6 +138,7 @@ function renderAll() {
   renderHaCatalog();
   $("profile-fields").hidden = p.program === undefined;
   $("profile-program").textContent = p.program || "";
+  $("profile-name").value = p.program ? customProfileName(p) : "";
 
   $("cols").value = p.columns;
   $("rows").value = p.rows;
@@ -187,10 +188,14 @@ function reorderPage(delta) {
 $("page-up").onclick = () => reorderPage(-1);
 $("page-down").onclick = () => reorderPage(1);
 
+function customProfileName(p) {
+  return p.name && p.name !== "앱 프로필" ? p.name : "";
+}
+
 function renderProfiles() {
   $("profiles").replaceChildren(
     new Option("앱 선택", ""),
-    ...layout.pages.filter((p) => p.program !== undefined).map((p) => new Option(p.program || "새 앱", p.id)),
+    ...layout.pages.filter((p) => p.program !== undefined).map((p) => new Option(customProfileName(p) || p.program || "새 앱", p.id)),
   );
   $("profiles").value = page().program === undefined ? "" : pageId;
 }
@@ -256,6 +261,13 @@ $("process-select").onclick = () => {
   const id = newId();
   layout.pages.push({ id, name: "앱 프로필", program, columns: 4, rows: 3, keys: [] });
   choosePage(id);
+  markDirty();
+};
+$("profile-name").oninput = () => {
+  const p = page();
+  if (!p?.program) return;
+  p.name = $("profile-name").value.trim();
+  renderProfiles();
   markDirty();
 };
 $("profile-remove").onclick = () => {
