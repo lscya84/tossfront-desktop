@@ -411,6 +411,7 @@ Window {
     component HubKey: Item {
         id: hk
         property color cardSurface: root.deckSurface
+        property bool uniformBackground: false
         property var key: null
         property string pageId: ""
         property real side: 100
@@ -477,7 +478,7 @@ Window {
         readonly property bool isHa: !!(key && key.action && key.action.type === "ha")
         readonly property var haState: (isHa || isSensor) && root.hub.ha && root.hub.ha.states ? root.hub.ha.states[key.action.entity_id] : null
         readonly property bool lit: !!haState && root.haOn(haState.state)
-        readonly property bool darkInk: lit || ["#191F28", "#3182F6", "#F04452", "#8B5CF6", "#15C47E"].indexOf(key && key.bg ? key.bg : "") >= 0
+        readonly property bool darkInk: !uniformBackground && (lit || ["#191F28", "#3182F6", "#F04452", "#8B5CF6", "#15C47E"].indexOf(key && key.bg ? key.bg : "") >= 0)
         width: spanX * side + (spanX - 1) * gap; height: spanY * (side + capH) + (spanY - 1) * gap
         Item {
             width: (hk.isWeather || hk.isMinimap) ? Math.floor(hk.width) - 1 : hk.width
@@ -489,7 +490,7 @@ Window {
                 radius: hk.isMinimap ? 21 : hk.appearance ? (hk.appearance.shape === "circle" ? Math.min(width, height) / 2 : hk.appearance.shape === "none" ? 0 : 21) : hk.key && hk.key.image ? 0 : 21
                 border.width: hk.selected ? 3 : (hk.appearance && hk.appearance.border ? 1 : 0)
                 border.color: hk.selected ? "#3182f6" : "#d0d5dc"
-                color: hk.appearance ? (hk.appearance.transparent ? "transparent" : hk.key.bg || "white") : hk.isWeather ? (hk.haState && hk.haState.state === "clear-night" ? "#e9e2fc" : hk.haState && ["rainy", "pouring"].includes(hk.haState.state) ? "#dcecff" : "#fff1cc") : hk.isSystem ? "#e9f1ff" : !hk.key ? "#e8edf3" : hk.key.image ? "transparent" : hk.lit ? "#3182f6" : (hk.key.bg || "white")
+                color: hk.uniformBackground && hk.key ? "white" : hk.appearance ? (hk.appearance.transparent ? "transparent" : hk.key.bg || "white") : hk.isWeather ? (hk.haState && hk.haState.state === "clear-night" ? "#e9e2fc" : hk.haState && ["rainy", "pouring"].includes(hk.haState.state) ? "#dcecff" : "#fff1cc") : hk.isSystem ? "#e9f1ff" : !hk.key ? "#e8edf3" : hk.key.image ? "transparent" : hk.lit ? "#3182f6" : (hk.key.bg || "white")
                 scale: hk.key && root.pressedKey === hk.key.id ? 0.92 : 1
                 Behavior on scale { NumberAnimation { duration: 90 } }
                 opacity: hk.isHa && (!(root.hub.ha && root.hub.ha.ok) || (hk.key.image && !hk.lit)) ? 0.45 : 1
@@ -858,6 +859,7 @@ Window {
                     key: hg.keyAt(index)
                     pageId: hg.page ? hg.page.id : ""
                     cardSurface: hg.cardSurface
+                    uniformBackground: hg.page && /^wow(?:classic|t)?\.exe$/i.test(hg.page.program || "") ? true : false
                     moving: hg.moveKey !== ""
                     selected: !!key && hg.moveKey === key.id
                     dragOffset: selected ? hg.dragDelta : Qt.point(0, 0)
