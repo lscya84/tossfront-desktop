@@ -372,6 +372,11 @@ Window {
         property bool selected: false
         signal chooseDestination()
         signal startMove()
+        signal movePointer(real px, real py)
+        signal releasePointer(real px, real py)
+        property point dragOffset: Qt.point(0, 0)
+        z: selected ? 10 : 0
+        transform: Translate { x: hk.dragOffset.x; y: hk.dragOffset.y }
         property int spanX: key && key.width ? key.width : 1
         property int spanY: key && key.height ? key.height : 1
         property real gap: 0
@@ -472,32 +477,28 @@ Window {
                     GradientStop { position: 1; color: hk.weatherAtNight ? "#55101928" : "#00101928" }
                 }
             }
-            // Qt Quick's software backend only supports rectangular Item clipping.
-            // Paint the surrounding deck color into the four corners of the footage.
-            Canvas {
-                anchors.fill: parent
-                visible: weatherFilm.visible && tileFace.radius > 0
-                readonly property real rounding: tileFace.radius
-                onRoundingChanged: requestPaint()
-                onVisibleChanged: if (visible) requestPaint()
-                onWidthChanged: requestPaint()
-                onHeightChanged: requestPaint()
-                onPaint: {
-                    const ctx = getContext("2d")
-                    const r = Math.min(rounding, width / 2, height / 2)
-                    ctx.clearRect(0, 0, width, height)
-                    if (r <= 0) return
-                    ctx.fillStyle = root.deckSurface
-                    ctx.fillRect(0, 0, width, height)
-                    ctx.globalCompositeOperation = "destination-out"
-                    ctx.beginPath()
-                    ctx.roundedRect(0, 0, width, height, r, r)
-                    ctx.fill()
-                    ctx.globalCompositeOperation = "source-over"
-                    if (tileFace.border.width) {
-                        ctx.strokeStyle = tileFace.border.color
-                        ctx.lineWidth = tileFace.border.width
-                        ctx.stroke()
+            // Paint only the corner cutouts; never composite over the straight edges.
+            Repeater {
+                model: weatherFilm.visible && tileFace.radius > 0 ? 4 : 0
+                delegate: Canvas {
+                    required property int index
+                    width: Math.min(tileFace.radius, tileFace.width / 2, tileFace.height / 2)
+                    height: width
+                    x: index % 2 ? tileFace.width - width : 0
+                    y: index >= 2 ? tileFace.height - height : 0
+                    onWidthChanged: requestPaint()
+                    onPaint: {
+                        const c = getContext("2d")
+                        const r = width
+                        c.reset()
+                        c.clearRect(0, 0, r, r)
+                        c.translate(index % 2 ? r : 0, index >= 2 ? r : 0)
+                        c.scale(index % 2 ? -1 : 1, index >= 2 ? -1 : 1)
+                        c.fillStyle = root.deckSurface
+                        c.beginPath()
+                        c.moveTo(0, 0); c.lineTo(r, 0)
+                        c.arc(r, r, r, -Math.PI / 2, -Math.PI, true)
+                        c.closePath(); c.fill()
                     }
                 }
             }
@@ -671,6 +672,9 @@ Window {
             MouseArea {
                 anchors.fill: parent
                 enabled: !!hk.key || hk.moving
+                preventStealing: hk.held
+                onPositionChanged: mouse => { if (hk.held) { const p = mapToItem(hk.parent, mouse.x, mouse.y); hk.movePointer(p.x, p.y) } }
+                onReleased: mouse => { if (hk.held) { const p = mapToItem(hk.parent, mouse.x, mouse.y); hk.releasePointer(p.x, p.y) } }
                 onPressed: hk.held = false
                 onPressAndHold: { if (hk.key) { hk.held = true; hk.startMove() } }
                 onClicked: {
@@ -696,6 +700,30 @@ Window {
         id: hg
         property var page: null
         property string moveKey: ""
+        property int originSlot: -1
+        property point dragDelta: Qt.point(0, 0)
+        function dragTo(px, py) {
+            if (!moveKey) return
+            const col = originSlot % cols
+            const row = Math.floor(originSlot / cols)
+            dragDelta = Qt.point(px - (col + .5) * (side + gap), py - row * (side + capH + gap) - side / 2)
+        }
+        function dropAt(px, py) {
+            if (!moveKey || Math.hypot(dragDelta.x, dragDelta.y) < 25) return
+            const col = Math.floor(px / (side + gap))
+            const row = Math.floor(py / (side + capH + gap))
+            const slot = row * cols + col
+            const id = moveKey
+            moveKey = ""
+            dragDelta = Qt.point(0, 0)
+            if (px >= 0 && py >= 0 && col < cols && row < rows && slot !== originSlot)
+                root.hubCall("/move-key", {page: pageId, key: id, slot: slot})
+        }
+        function trackOverlay(item, x, y, release) {
+            const p = gridSurface.mapFromItem(item, x, y)
+            dragTo(p.x, p.y)
+            if (release) dropAt(p.x, p.y)
+        }
         readonly property string pageId: page ? page.id : ""
         onPageIdChanged: moveKey = ""
         onVisibleChanged: if (!visible) moveKey = ""
@@ -719,6 +747,7 @@ Window {
                 && row >= Math.floor(k.slot / cols) && row < Math.floor(k.slot / cols) + (k.height || 1))
         }
         Item {
+            id: gridSurface
             anchors.horizontalCenter: parent.horizontalCenter
             width: hg.cols * hg.side + (hg.cols - 1) * hg.gap
             height: hg.height
@@ -733,9 +762,14 @@ Window {
                     pageId: hg.page ? hg.page.id : ""
                     moving: hg.moveKey !== ""
                     selected: !!key && hg.moveKey === key.id
+                    dragOffset: selected ? hg.dragDelta : Qt.point(0, 0)
+                    onMovePointer: (px, py) => hg.dragTo(px, py)
+                    onReleasePointer: (px, py) => hg.dropAt(px, py)
                     onStartMove: {
+                        hg.originSlot = index
+                        hg.dragDelta = Qt.point(0, 0)
                         hg.moveKey = key.id
-                        root.notify("옮길 칸을 누르세요 · 같은 칸은 취소")
+                        root.notify("끌어서 옮기세요")
                     }
                     onChooseDestination: {
                         const id = hg.moveKey
@@ -1052,6 +1086,7 @@ Window {
         }
     }
     MouseArea {
+        id: pageSwipeArea
         anchors { left: parent.left; right: parent.right; top: parent.top; bottom: footer.top; topMargin: root.homePage === 0 ? 790 : 150 }
         enabled: root.page === "" && !root.saver && !root.powerSheet
         // 스와이프가 아닌 탭·길게 누름은 아래 스마트홈 버튼으로 넘긴다
@@ -1061,7 +1096,18 @@ Window {
         property real startY: 0
         property bool swiped: false
         onPressed: (mouse) => { startX = mouse.x; startY = mouse.y; swiped = false }
+        onPositionChanged: mouse => {
+            const grid = root.homePage === 0 ? hubDeckGrid : homeGrid
+            if (grid.moveKey && Math.hypot(mouse.x - startX, mouse.y - startY) >= 25)
+                grid.trackOverlay(pageSwipeArea, mouse.x, mouse.y, false)
+        }
         onReleased: (mouse) => {
+            const grid = root.homePage === 0 ? hubDeckGrid : homeGrid
+            if (grid.moveKey && Math.hypot(mouse.x - startX, mouse.y - startY) >= 25) {
+                grid.trackOverlay(pageSwipeArea, mouse.x, mouse.y, true)
+                swiped = true
+                return
+            }
             const dx = mouse.x - startX
             const dy = mouse.y - startY
             if (Math.abs(dx) >= 70 && Math.abs(dx) > Math.abs(dy)) {
