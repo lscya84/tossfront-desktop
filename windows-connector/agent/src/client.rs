@@ -300,7 +300,7 @@ async fn session(
                     if minimap.as_ref().is_some_and(|task| task.is_finished()) {
                         if let Ok((captured, frame)) = minimap.take().unwrap().await {
                             if Some(captured) == window {
-                                m.minimap_bmp = frame;
+                                m.minimap_png = frame;
                             }
                         }
                     }

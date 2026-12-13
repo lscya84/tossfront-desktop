@@ -453,13 +453,13 @@ Window {
         readonly property bool darkInk: lit || ["#191F28", "#3182F6", "#F04452", "#8B5CF6", "#15C47E"].indexOf(key && key.bg ? key.bg : "") >= 0
         width: spanX * side + (spanX - 1) * gap; height: spanY * (side + capH) + (spanY - 1) * gap
         Item {
-            width: hk.isWeather ? Math.floor(hk.width) - 1 : hk.width
+            width: (hk.isWeather || hk.isMinimap) ? Math.floor(hk.width) - 1 : hk.width
             height: hk.height - hk.capH
-            clip: hk.isWeather
+            clip: hk.isWeather || hk.isMinimap
             Rectangle {
                 id: tileFace
                 width: parent.width; height: parent.height
-                radius: hk.appearance ? (hk.appearance.shape === "circle" ? Math.min(width, height) / 2 : hk.appearance.shape === "none" ? 0 : 21) : hk.key && hk.key.image ? 0 : 21
+                radius: hk.isMinimap ? 21 : hk.appearance ? (hk.appearance.shape === "circle" ? Math.min(width, height) / 2 : hk.appearance.shape === "none" ? 0 : 21) : hk.key && hk.key.image ? 0 : 21
                 border.width: hk.selected ? 3 : (hk.appearance && hk.appearance.border ? 1 : 0)
                 border.color: hk.selected ? "#3182f6" : "#d0d5dc"
                 color: hk.appearance ? (hk.appearance.transparent ? "transparent" : hk.key.bg || "white") : hk.isWeather ? (hk.haState && hk.haState.state === "clear-night" ? "#e9e2fc" : hk.haState && ["rainy", "pouring"].includes(hk.haState.state) ? "#dcecff" : "#fff1cc") : hk.isSystem ? "#e9f1ff" : !hk.key ? "#e8edf3" : hk.key.image ? "transparent" : hk.lit ? "#3182f6" : (hk.key.bg || "white")
@@ -504,9 +504,21 @@ Window {
                         GradientStop { position: 1; color: hk.weatherAtNight ? "#55101928" : "#00101928" }
                     }
                 }
+                Image {
+                    id: minimapImage
+                    anchors.fill: parent
+                    visible: hk.isMinimap && !!(root.hub.minimap_png || root.hub.minimap_bmp)
+                    source: !visible ? "" : root.hub.minimap_png
+                        ? "data:image/png;base64," + root.hub.minimap_png
+                        : "data:image/bmp;base64," + root.hub.minimap_bmp
+                    fillMode: Image.PreserveAspectCrop
+                    smooth: true
+                    clip: true
+                    cache: false
+                }
                 // Paint only the corner cutouts; never composite over the straight edges.
                 Repeater {
-                    model: weatherFilm.visible && tileFace.radius > 0 ? 4 : 0
+                    model: (weatherFilm.visible || minimapImage.status === Image.Ready) && tileFace.radius > 0 ? 4 : 0
                     delegate: Canvas {
                         required property int index
                         width: Math.min(tileFace.radius, tileFace.width / 2, tileFace.height / 2)
@@ -528,13 +540,6 @@ Window {
                             c.closePath(); c.fill()
                         }
                     }
-                }
-                Image {
-                    anchors.fill: parent
-                    visible: hk.isMinimap && !!root.hub.minimap_bmp
-                    source: visible ? "data:image/bmp;base64," + root.hub.minimap_bmp : ""
-                    fillMode: Image.PreserveAspectFit
-                    cache: false
                 }
                 Image {
                     anchors.fill: parent
@@ -571,7 +576,7 @@ Window {
                 Label {
                     anchors.centerIn: parent
                     width: parent.width - 14
-                    visible: !hk.isWeather && !hk.isSystem && !(hk.isMinimap && root.hub.minimap_bmp) && !!(hk.key && (hk.isSensor || (!hk.key.image && !hk.appearance)))
+                    visible: !hk.isWeather && !hk.isSystem && !(hk.isMinimap && minimapImage.status === Image.Ready) && !!(hk.key && (hk.isSensor || (!hk.key.image && !hk.appearance)))
                     text: hk.isSensor ? ((hk.widgetSymbol && !hk.isWeather ? hk.widgetSymbol + " " : "") + (hk.expanded && !hk.appearance ? hk.key.label + "\n" + hk.sensorValue + (hk.spanY > 1 && hk.sensorValue === "—" ? "\n값 없음" : "") : hk.sensorValue)) : hk.key ? hk.key.label : ""
                     horizontalAlignment: Text.AlignHCenter; wrapMode: Text.WordWrap; maximumLineCount: hk.isSensor && (hk.spanY > 1 || (hk.expanded && hk.key.action.metric === "system")) ? 3 : 2; elide: Text.ElideRight
                     font.pixelSize: Math.max(17, hk.side * (hk.isSensor && hk.expanded ? 0.20 : 0.15)); font.bold: true
