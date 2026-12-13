@@ -160,12 +160,24 @@ Window {
         if (!exe || !hubLayout || !hubLayout.pages) return null
         return hubLayout.pages.find(p => p.program && p.program.toLowerCase() === exe.toLowerCase()) || null
     }
-    readonly property var hubDeckPage: previewDeckPage || appDeckPage || hubPage("deck")
+    readonly property var appProfiles: hubLayout && hubLayout.pages ? hubLayout.pages.filter(p => !!p.program) : []
+    property string selectedDeckTab: "deck"
+    readonly property string foregroundDeckTab: appDeckPage ? appDeckPage.id : "deck"
+    onForegroundDeckTabChanged: selectedDeckTab = foregroundDeckTab
+    onAppProfilesChanged: {
+        if (selectedDeckTab !== "deck" && !appProfiles.some(p => p.id === selectedDeckTab))
+            selectedDeckTab = foregroundDeckTab
+    }
+    function profileTabName(profile) {
+        const name = profile.program.replace(/\.exe$/i, "")
+        return /^wow(?:classic|t)?$/i.test(name) ? name.toUpperCase() : name
+    }
+    readonly property var hubDeckPage: previewDeckPage || hubPage(selectedDeckTab) || hubPage("deck")
     readonly property var manualPages: hubLayout && hubLayout.pages ? hubLayout.pages.filter(p => !p.program && p.id.startsWith("page-")) : []
     readonly property var screenNames: ["스트림덱", "스마트홈"].concat(manualPages.map(p => p.name))
     onScreenNamesChanged: if (homePage >= screenNames.length) homePage = 0
     readonly property var hubHomePage: homePage <= 1 ? hubPage("home") : (manualPages[homePage - 2] || null)
-    readonly property bool useHubDeck: !!appDeckPage || (!!hubDeckPage && (hub.layout_saved || hubDeckPage.keys.length > 0))
+    readonly property bool useHubDeck: selectedDeckTab !== "deck" && !!hubDeckPage || (!!hubDeckPage && (hub.layout_saved || hubDeckPage.keys.length > 0))
     readonly property bool useHubHome: !!hubHomePage && (hub.layout_saved || hubHomePage.keys.length > 0)
     property string pressedKey: ""
     Timer { id: pressedReset; interval: 180; onTriggered: root.pressedKey = "" }
@@ -904,22 +916,65 @@ Window {
                 width: parent.width
                 readonly property real tileGap: root.deckGap
                 readonly property real tileSide: (width - 4 * tileGap) / 5
-                height: (root.useHubDeck ? hubDeckGrid.height : 3 * tileSide + 2 * tileGap) + (deckHint.visible ? 38 : 0)
+                readonly property real tabSpace: profileTabs.visible ? profileTabs.height + 16 : 0
+                height: tabSpace + (root.useHubDeck ? hubDeckGrid.height : 3 * tileSide + 2 * tileGap) + (deckHint.visible ? 38 : 0)
+                Flickable {
+                    id: profileTabs
+                    visible: root.appProfiles.length > 0
+                    width: parent.width; height: 54
+                    clip: true; contentWidth: tabStrip.width; contentHeight: height
+                    flickableDirection: Flickable.HorizontalFlick
+                    boundsBehavior: Flickable.StopAtBounds
+                    Row {
+                        id: tabStrip
+                        spacing: 10
+                        Repeater {
+                            model: [{id: "deck", title: "기본"}].concat(root.appProfiles.map(p => ({id: p.id, title: root.profileTabName(p)})))
+                            delegate: Rectangle {
+                                id: profileTab
+                                required property var modelData
+                                readonly property bool active: root.selectedDeckTab === modelData.id
+                                width: Math.max(84, Math.min(235, tabLabel.implicitWidth + 34))
+                                height: 54; radius: 17
+                                color: active ? "#3182f6" : "#e8edf3"
+                                Accessible.role: Accessible.Button
+                                Accessible.name: modelData.title
+                                Accessible.onPressAction: root.selectedDeckTab = modelData.id
+                                onActiveChanged: {
+                                    if (active && (x < profileTabs.contentX || x + width > profileTabs.contentX + profileTabs.width))
+                                        profileTabs.contentX = Math.max(0, Math.min(x, profileTabs.contentWidth - profileTabs.width))
+                                }
+                                Label {
+                                    id: tabLabel
+                                    anchors.centerIn: parent
+                                    width: parent.width - 24
+                                    horizontalAlignment: Text.AlignHCenter; elide: Text.ElideRight
+                                    text: profileTab.modelData.title
+                                    color: profileTab.active ? "white" : "#4e5968"
+                                    font.pixelSize: 22; font.weight: Font.DemiBold
+                                }
+                                TapHandler { onTapped: root.selectedDeckTab = profileTab.modelData.id }
+                            }
+                        }
+                    }
+                }
                 HubGrid {
                     id: hubDeckGrid
                     visible: root.useHubDeck
                     width: parent.width
+                    y: deckGridSection.tabSpace
                     page: root.hubDeckPage
-                    maxHeight: homeGrid.maxHeight
+                    maxHeight: homeGrid.maxHeight - deckGridSection.tabSpace
                 }
                 Label {
                     id: deckHint
+                    y: deckGridSection.tabSpace
                     visible: root.moveSlot >= 0 || root.deckNotice !== ""
                     text: root.moveSlot >= 0 ? "옮길 위치를 선택하세요" : root.deckNotice
                     font.pixelSize: 22; color: "#4e5968"
                 }
                 Grid {
-                    y: deckHint.visible ? 38 : 0
+                    y: deckGridSection.tabSpace + (deckHint.visible ? 38 : 0)
                     visible: !root.useHubDeck
                     width: parent.width; columns: 5; spacing: deckGridSection.tileGap
                     Repeater {
