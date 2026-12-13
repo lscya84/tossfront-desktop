@@ -302,8 +302,8 @@ async fn session(
                 #[cfg(windows)]
                 {
                     let local = ctx.config.load();
-                    let fps = match local.minimap_fps { 10 => 10, 15 => 15, _ => 5 };
-                    let period = Duration::from_millis(1000_u64.div_ceil(fps));
+                    let fps = local.minimap_fps.clamp(1, 60);
+                    let period = Duration::from_nanos(1_000_000_000_u64.div_ceil(u64::from(fps)));
                     if minimap_period != period {
                         minimap_period = period;
                         minimap_iv = tokio::time::interval_at(tokio::time::Instant::now() + period, period);
@@ -312,13 +312,13 @@ async fn session(
                     let window = local.wow_minimap.then(crate::foreground::current).flatten()
                         .filter(|app| app.program.eq_ignore_ascii_case("Wow.exe")).map(|app| app.window);
                     if window.is_none() && minimap_shown {
-                        wire::send(&mut tx, &Up::Minimap { png: None }).await?;
+                        wire::send(&mut tx, &Up::Minimap { png: None, fps: None }).await?;
                         minimap_shown = false;
                     }
                     if minimap.as_ref().is_some_and(|task| task.is_finished()) {
                         if let Ok((captured, Some(frame))) = minimap.take().unwrap().await {
                             if Some(captured) == window {
-                                wire::send(&mut tx, &Up::Minimap { png: Some(frame) }).await?;
+                                wire::send(&mut tx, &Up::Minimap { png: Some(frame), fps: Some(fps) }).await?;
                                 minimap_shown = true;
                             }
                         }

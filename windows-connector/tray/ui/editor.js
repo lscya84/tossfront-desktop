@@ -292,7 +292,7 @@ $("fps-permission").onclick = async () => {
   }
 };
 
-$("minimap-fps").onchange = () => { if (layout) markDirty(); };
+$("minimap-fps").oninput = () => { if (layout) markDirty(); };
 $("presentmon").oninput = () => { if (layout) markDirty(); };
 
 function deviceGridGeometry(p) {
@@ -1342,6 +1342,8 @@ $("backup-file").onchange = async (event) => {
 // ---------- 저장 / save ----------
 $("save").onclick = async () => {
   if (needsHubUpdate()) return;
+  const minimapFps = $("minimap-fps").valueAsNumber;
+  if (!Number.isInteger(minimapFps) || minimapFps < 1 || minimapFps > 60) return say("미니맵 프레임에 1~60 사이 정수를 입력해 주세요", true);
   $("save").disabled = true;
   say("저장 중…");
   clearTimeout(bakeTimer);
@@ -1355,7 +1357,7 @@ $("save").onclick = async () => {
           const prog = progs[k.id] || { program: "", args: [] };
           programs.push({ key: k.id, label: k.label || "버튼", program: prog.program, args: prog.args || [] });
         }
-    await invoke("deck_save", { layout, images, programs, presentmonPath: $("presentmon").value.trim(), minimapFps: Number($("minimap-fps").value) });
+    await invoke("deck_save", { layout, images, programs, presentmonPath: $("presentmon").value.trim(), minimapFps });
     for (const s of needed) hubImages.add(s);
     dirty = false;
     say("저장했어요");

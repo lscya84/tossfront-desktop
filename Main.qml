@@ -80,11 +80,12 @@ Window {
     readonly property var autoBrightness: hub.auto_brightness || ({entity: "", sensors: [], status: "off"})
     property string liveMinimap: ""
     property bool minimapRequest: false
+    property int minimapPollFps: 15
     readonly property bool wantsMinimap: page === "" && homePage === 0 && !saver && !!hubDeckPage
         && hubDeckPage.keys.some(k => k.action && k.action.metric === "minimap")
     onWantsMinimapChanged: if (!wantsMinimap) liveMinimap = ""
     Timer {
-        interval: 66; repeat: true
+        interval: Math.max(16, Math.floor(1000 / root.minimapPollFps)); repeat: true
         running: root.wantsMinimap && !root.previewMode
         onTriggered: {
             if (root.minimapRequest) return
@@ -93,7 +94,11 @@ Window {
             req.onreadystatechange = function() {
                 if (req.readyState !== XMLHttpRequest.DONE) return
                 root.minimapRequest = false
-                if (req.status === 200 && root.wantsMinimap) root.liveMinimap = JSON.parse(req.responseText).png || ""
+                if (req.status === 200 && root.wantsMinimap) {
+                    const frame = JSON.parse(req.responseText)
+                    root.liveMinimap = frame.png || ""
+                    root.minimapPollFps = frame.png && frame.fps >= 1 && frame.fps <= 60 ? frame.fps : 15
+                }
             }
             req.open("GET", "http://127.0.0.1:47821/minimap")
             req.setRequestHeader("X-Toss-Launcher", "hub-ui")

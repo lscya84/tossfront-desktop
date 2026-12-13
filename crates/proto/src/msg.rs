@@ -24,6 +24,8 @@ pub enum Up {
     Metrics(Metrics),
     Minimap {
         png: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        fps: Option<u8>,
     },
     Media(Media),
     /// 덱 편집기 요청 / Deck editor request.

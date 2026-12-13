@@ -68,7 +68,7 @@ def watch():
                         elif kind == "minimap":
                             png = event.get("png")
                             if isinstance(png, str) and len(png) <= 280000 and re.fullmatch(r"[A-Za-z0-9+/=]+", png):
-                                minimap_frames[event["fingerprint"]] = (time.monotonic(), png, True)
+                                minimap_frames[event["fingerprint"]] = (time.monotonic(), png, True, event.get("fps"))
                             elif png is None:
                                 minimap_frames.pop(event["fingerprint"], None)
                         elif kind == "metrics":
@@ -83,7 +83,7 @@ def watch():
                             png = m.get("minimap_png")
                             frame = png or m.get("minimap_bmp")
                             if isinstance(foreground, str) and foreground.lower() == "wow.exe" and isinstance(frame, str) and len(frame) <= (280000 if png else 66000) and re.fullmatch(r"[A-Za-z0-9+/=]+", frame):
-                                minimap_frames[event["fingerprint"]] = (time.monotonic(), frame, bool(png))
+                                minimap_frames[event["fingerprint"]] = (time.monotonic(), frame, bool(png), None)
                             elif not isinstance(foreground, str) or foreground.lower() != "wow.exe":
                                 minimap_frames.pop(event["fingerprint"], None)
                             running = m.get("running_profiles")
@@ -466,7 +466,7 @@ class Handler(BaseHTTPRequestHandler):
                 devices = request({"op": "list"}, "paired").get("connected", [])
                 with lock:
                     frame = minimap_frames.get(devices[0]) if len(devices) == 1 else None
-                return self.respond(200, {"png": frame[1] if frame and frame[2] and time.monotonic() - frame[0] < 4 else None})
+                return self.respond(200, {"png": frame[1] if frame and frame[2] and time.monotonic() - frame[0] < 4 else None, "fps": frame[3] if frame else None})
             except (OSError, ValueError):
                 return self.respond(503, {})
         if not self.allowed() or self.path != "/state":

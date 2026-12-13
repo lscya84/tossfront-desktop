@@ -191,7 +191,7 @@
               <option value="ha">스마트홈</option>
             </select>
           </label>
-          <label id="minimap-fps-row" class="row" hidden>미니맵 프레임 <select id="minimap-fps"><option value="5">5 FPS</option><option value="10">10 FPS</option><option value="15">15 FPS</option></select></label>
+          <label id="minimap-fps-row" class="row" hidden>미니맵 프레임 <input id="minimap-fps" type="number" min="1" max="60" step="1" value="5"> FPS</label>
           <div id="f-immich" class="fields" hidden>
             <input id="immich-url" type="url" placeholder="Immich HTTPS 서버 주소">
             <input id="immich-key" type="password" placeholder="Immich 읽기 전용 API 키" autocomplete="off">

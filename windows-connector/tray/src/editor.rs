@@ -116,8 +116,8 @@ pub async fn deck_save(
     presentmon_path: Option<String>,
     minimap_fps: Option<u8>,
 ) -> Result<(), String> {
-    if minimap_fps.is_some_and(|fps| !matches!(fps, 5 | 10 | 15)) {
-        return Err("미니맵 프레임은 5, 10, 15 중 선택해 주세요".into());
+    if minimap_fps.is_some_and(|fps| !(1..=60).contains(&fps)) {
+        return Err("미니맵 프레임에 1~60 사이 정수를 입력해 주세요".into());
     }
     if state.agent.status().borrow().hub_deck_schema.is_some_and(|schema| layout.version > schema) {
         return Err("2호기 수신기를 업데이트해 주세요".into());
