@@ -266,6 +266,25 @@ def config_directory():
     return Path(os.environ.get("TOSSFRONT_HUB_HOME") or
                 (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "tossfront-hub"))
 
+def device_name():
+    try:
+        return json.loads((config_directory() / "hub.json").read_text()).get("name") or "토스프론트"
+    except (OSError, ValueError, AttributeError):
+        return "토스프론트"
+
+
+def save_device_name(name):
+    if not isinstance(name, str) or not 1 <= len(name.strip()) <= 32 or not name.strip().isprintable():
+        raise ValueError("invalid device name")
+    path = config_directory() / "hub.json"
+    settings = json.loads(path.read_text()) if path.exists() else {}
+    settings["name"] = name.strip()
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as temp:
+        json.dump(settings, temp, ensure_ascii=False)
+    os.replace(temp.name, path)
+    return settings["name"]
+
+
 def broadcast_volume():
     try:
         level = int((config_directory() / "broadcast-volume").read_text())
@@ -525,6 +544,7 @@ class Handler(BaseHTTPRequestHandler):
                 frame = minimap_frames.get(devices[0]) if len(devices) == 1 else None
                 value["minimap_bmp"] = frame[1] if frame and not frame[2] and time.monotonic() - frame[0] < 4 else None
                 value["minimap_png"] = frame[1] if frame and frame[2] and time.monotonic() - frame[0] < 4 else None
+            value["device_name"] = device_name()
             value["deck"] = load_deck()
             value["layout"] = hub_layout()
             value["layout_saved"] = hub_layout_saved()
@@ -544,11 +564,23 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(503,{})
 
     def do_POST(self):
-        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/update-install","/press","/power","/auto-brightness","/move-key","/assistant","/assistant-keyboard","/broadcast-volume"):
+        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/update-install","/press","/power","/auto-brightness","/move-key","/assistant","/assistant-keyboard","/broadcast-volume","/device-name"):
             return self.respond(403,{})
         try:
             if not self.matching_version():
                 return self.respond(409, {"error": "업데이트 적용 중"})
+            if self.path == "/device-name":
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 1 <= size <= 512:
+                    return self.respond(400, {})
+                payload = json.loads(self.rfile.read(size))
+                if not isinstance(payload, dict):
+                    return self.respond(400, {})
+                try:
+                    name = save_device_name(payload.get("name"))
+                except ValueError:
+                    return self.respond(400, {})
+                return self.respond(200, {"name": name})
             if self.path == "/broadcast-volume":
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 1 <= size <= 128:

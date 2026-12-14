@@ -156,6 +156,9 @@ Window {
                 updateApplying = req.status === 409
                 const ok = req.status === 200
                 applyHubState(ok ? JSON.parse(req.responseText) : ({connected: [], items: []}), ok)
+            } else if (path === "/device-name") {
+                root.notify(req.status === 200 ? "이름 저장됨 · 수신기 재시작 후 PC에 반영" : "기기 이름을 저장하지 못했어요")
+                root.hubCall("/state")
             } else if (path === "/broadcast-volume") {
                 root.broadcastVolumeBusy = false
                 if (req.status === 200) {
@@ -1243,7 +1246,7 @@ Window {
                 }
             }
             Repeater {
-                model: root.page === "설정" ? [{n:"PC 연결", d:root.pcConnected ? "연결됨" : "연결 대기"}, {n:"네트워크", d:"Wi-Fi · 이더넷"}, {n:"블루투스",d:"기기 연결"},{n:"디스플레이",d:"자동 밝기"},{n:"글꼴",d:"프리텐다드"},{n:"글자 크기",d:"미리보기"},{n:"사운드",d:"출력 · 입력"}] : []
+                model: root.page === "설정" ? [{n:"기기 이름", d:root.hub.device_name || "토스프론트"},{n:"PC 연결", d:root.pcConnected ? "연결됨" : "연결 대기"}, {n:"네트워크", d:"Wi-Fi · 이더넷"}, {n:"블루투스",d:"기기 연결"},{n:"디스플레이",d:"자동 밝기"},{n:"글꼴",d:"프리텐다드"},{n:"글자 크기",d:"미리보기"},{n:"사운드",d:"출력 · 입력"}] : []
                 delegate: RowButton {
                     required property var modelData
                     label: modelData.n; detail: modelData.d
@@ -1303,23 +1306,39 @@ Window {
                 }
             }
             Column {
+                visible: root.page === "기기 이름"
+                width: parent.width; spacing: 12
+                onVisibleChanged: if (visible) nameInput.text = root.hub.device_name || "토스프론트"
+                Rectangle {
+                    width: parent.width; height: 64; radius: 18; color: "white"
+                    TextInput {
+                        id: nameInput
+                        anchors.fill: parent; anchors.margins: 15
+                        maximumLength: 32; font.pixelSize: 25; clip: true
+                        onActiveFocusChanged: if (activeFocus && !root.previewMode) root.hubCall("/assistant-keyboard")
+                        onAccepted: root.hubCall("/device-name", {name: text})
+                    }
+                }
+                RowButton { label: "이름 저장"; onActivated: root.hubCall("/device-name", {name: nameInput.text}) }
+            }
+            Column {
                 visible: root.page === "사운드"
                 width: parent.width
                 spacing: 12
-                Label { text: "2호기 방송 볼륨 · " + root.broadcastVolume + "%"; font.pixelSize: 28; font.bold: true }
+                Label { text: "스피커 볼륨 · " + root.broadcastVolume + "%"; font.pixelSize: 28; font.bold: true }
                 RowButton {
-                    label: "−  방송 볼륨 낮추기"
+                    label: "−  볼륨 낮추기"
                     enabled: !root.broadcastVolumeBusy && root.broadcastVolume > 0
                     onActivated: root.adjustBroadcastVolume(-10)
                 }
                 RowButton {
-                    label: "+  방송 볼륨 높이기"
+                    label: "+  볼륨 높이기"
                     enabled: !root.broadcastVolumeBusy && root.broadcastVolume < 100
                     onActivated: root.adjustBroadcastVolume(10)
                 }
             }
             Label {
-                visible: root.page !== "" && root.page !== "덩다리 GPT" && root.page !== "설정" && root.page !== "글자 크기" && root.page !== "PC 연결" && root.page !== "디스플레이" && root.page !== "사운드"
+                visible: root.page !== "" && root.page !== "덩다리 GPT" && root.page !== "설정" && root.page !== "글자 크기" && root.page !== "PC 연결" && root.page !== "디스플레이" && root.page !== "사운드" && root.page !== "기기 이름"
                 text: root.page === "글꼴" ? "현재 런처 글꼴: 프리텐다드" : "이 설정의 제어 기능은 아직 연결되지 않았어요."
                 font.pixelSize: 25; wrapMode: Text.WordWrap; width: parent.width
             }

@@ -78,7 +78,7 @@ function markDirty() {
   dirty = true;
   layout.version = layout.pages.some((p) => p.keys.some((k) => k.action.metric === "minimap")) ? 4 : layout.pages.some((p) => p.id.startsWith("page-")) ? 3 : layout.pages.some((p) => p.keys.some((k) => k.width || k.height || k.appearance || ["photo","immich","web","text_input","hotkey"].includes(k.action.type) || readOnly(k.action))) ? 2 : 1;
   $("save").disabled = !connected || needsHubUpdate();
-  say(needsHubUpdate() ? "2호기 수신기를 업데이트해 주세요" : "저장하지 않은 변경이 있어요");
+  say(needsHubUpdate() ? "연결 기기 수신기를 업데이트해 주세요" : "저장하지 않은 변경이 있어요");
 }
 
 async function imageUrl(sha) {
@@ -588,14 +588,14 @@ async function renderDevicePreview(p) {
   clearTimeout(renderTimer);
   $("preview-image").hidden = true;
   $("preview-status").hidden = false;
-  $("preview-status").textContent = "2호기에서 렌더링 중…";
+  $("preview-status").textContent = "연결 기기에서 렌더링 중…";
   const render = async () => {
     if (revision !== previewRevision) return;
     if (previewBusy) { renderTimer = setTimeout(render, 150); return; }
     previewBusy = true;
     try {
       const missing = draft.keys.some((key) => key.image && !hubImages.has(key.image));
-      if (missing) throw Error("새 아이콘은 저장 후 2호기 미리보기에 표시됩니다");
+      if (missing) throw Error("새 아이콘은 저장 후 연결 기기 미리보기에 표시됩니다");
       const png = await invoke("render_deck_preview", {page:draft});
       if (revision !== previewRevision) return;
       $("preview-image").src = "data:image/png;base64," + png;
@@ -1325,7 +1325,7 @@ $("backup-file").onchange = async (event) => {
       verified.set(image.sha, { data:image.data, url:"data:image/png;base64," + image.data });
     }
     if (verified.size !== needed.size) throw Error("백업에 필요한 이미지가 빠졌어요");
-    if (dirty && !window.confirm("저장하지 않은 편집 내용을 백업 미리보기로 바꿀까요? 2호기에는 아직 적용하지 않아요.")) return;
+    if (dirty && !window.confirm("저장하지 않은 편집 내용을 백업 미리보기로 바꿀까요? 연결 기기에는 아직 적용하지 않아요.")) return;
     // Local executable paths are intentionally excluded and must be selected again.
     progs = {};
     layout = backup.layout;
@@ -1426,7 +1426,7 @@ function setLink(s) {
   $("offline").hidden = connected;
   hubDeckSchema = s.hub_deck_schema ?? null;
   $("save").disabled = !connected || !dirty || needsHubUpdate();
-  if (needsHubUpdate()) say("2호기 수신기를 업데이트해 주세요", true);
+  if (needsHubUpdate()) say("연결 기기 수신기를 업데이트해 주세요", true);
   if (connected && !was && !dirty) load();
 }
 
@@ -1452,7 +1452,7 @@ $("immich-connect").onclick = async () => {
     if (!key.label) key.label = "Immich 앨범";
     markDirty();
     renderGrid();
-    say("앨범 접근 확인 완료 · 저장하면 2호기에 표시됩니다");
+    say("앨범 접근 확인 완료 · 저장하면 연결 기기에 표시됩니다");
   } catch (error) { say(String(error), true); }
   finally { $("immich-connect").disabled = false; }
 };
