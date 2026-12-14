@@ -285,6 +285,18 @@ def save_device_name(name):
     return settings["name"]
 
 
+def current_broadcast_subtitle():
+    path = Path.home() / ".local/state/tossfront-desktop/broadcast-subtitle"
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+        if value["expires"] > time.time():
+            return {"text": value["text"][:300], "status": value["status"]}
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return {}
+
+
+
 def broadcast_volume():
     try:
         level = int((config_directory() / "broadcast-volume").read_text())
@@ -569,6 +581,7 @@ class Handler(BaseHTTPRequestHandler):
             value["external_mouse"] = external_mouse()
             with auto_lock:
                 value["broadcast_volume"] = broadcast_volume()
+                value["broadcast_subtitle"] = current_broadcast_subtitle()
                 value["auto_brightness"] = {**auto_state, "level": current_brightness()}
             self.respond(200,value)
             if self.headers.get("X-Toss-Screen") == "qml" and not self.server.screen_seen.is_set():

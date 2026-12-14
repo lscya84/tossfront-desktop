@@ -25,14 +25,13 @@ Window {
         hubCall("/broadcast-volume", {level: Math.max(0, Math.min(100, broadcastVolume + delta))})
     }
     property bool assistantBusy: false
-    property string assistantQuestion: ""
-    property string assistantAnswer: ""
+    ListModel { id: assistantHistory }
     property string assistantSession: ""
     function askAssistant() {
         const question = assistantInput.text.trim()
         if (assistantBusy || !question || previewMode) return
-        assistantQuestion = question
-        assistantAnswer = ""
+        assistantHistory.append({mine: true, message: question})
+        assistantMessages.positionViewAtEnd()
         assistantInput.text = ""
         assistantBusy = true
         hubCall("/assistant", {message: question, conversation_id: assistantSession})
@@ -170,7 +169,8 @@ Window {
             } else if (path === "/assistant") {
                 root.assistantBusy = false
                 const reply = req.status === 200 ? JSON.parse(req.responseText) : null
-                root.assistantAnswer = reply ? reply.answer : "덩다리 GPT에 연결하지 못했어요."
+                assistantHistory.append({mine: false, message: reply ? reply.answer : "덩다리 GPT에 연결하지 못했어요."})
+                assistantMessages.positionViewAtEnd()
                 if (reply && !reply.speech_queued) root.notify("답변은 받았지만 음성 재생을 요청하지 못했어요")
                 if (reply && reply.conversation_id) root.assistantSession = reply.conversation_id
             } else if (path === "/move-key") {
@@ -1171,17 +1171,32 @@ Window {
                 spacing: 12
                 Label { text: root.assistantBusy ? "생각하는 중…" : "대기 중"; font.pixelSize: 22 }
                 Label {
-                    visible: root.assistantQuestion !== ""
-                    width: parent.width; wrapMode: Text.Wrap
-                    text: root.assistantQuestion; textFormat: Text.PlainText; font.pixelSize: 25
+                    width: parent.width
+                    horizontalAlignment: Text.AlignHCenter
+                    text: Qt.formatDate(root.clock, "yyyy년 M월 d일")
+                    color: "#596579"; font.pixelSize: 19
                 }
-                Flickable {
-                    width: parent.width; height: 330; clip: true
-                    contentHeight: assistantText.height
-                    Label {
-                        id: assistantText
-                        width: parent.width; wrapMode: Text.Wrap
-                        text: root.assistantAnswer; textFormat: Text.PlainText; font.pixelSize: 24
+                ListView {
+                    id: assistantMessages
+                    width: parent.width; height: 480; clip: true; spacing: 14
+                    model: assistantHistory
+                    delegate: Item {
+                        required property bool mine
+                        required property string message
+                        width: assistantMessages.width; height: bubble.height
+                        Rectangle {
+                            id: bubble
+                            x: mine ? parent.width - width : 0
+                            width: Math.min(parent.width * 0.82, bubbleText.implicitWidth + 36)
+                            height: bubbleText.height + 28
+                            radius: 20; color: mine ? "#dceaff" : "white"
+                            Label {
+                                id: bubbleText
+                                x: 18; y: 14; width: parent.width - 36
+                                wrapMode: Text.Wrap; text: message; textFormat: Text.PlainText
+                                font.pixelSize: 24
+                            }
+                        }
                     }
                 }
                 Rectangle {
@@ -1397,6 +1412,34 @@ Window {
         Accessible.role: Accessible.StaticText
         Accessible.name: root.footerNotice
         Label { id: noticeText; anchors.centerIn: parent; text: root.footerNotice; color: "white"; font.pixelSize: 22 }
+    }
+    Rectangle {
+        z: 1200
+        visible: speechCaption.text !== ""
+        anchors.fill: parent
+        color: root.deckSurface
+        MouseArea { anchors.fill: parent }
+        Column {
+            anchors.centerIn: parent
+            width: parent.width - 96
+            spacing: 18
+            Label {
+                width: parent.width; horizontalAlignment: Text.AlignHCenter
+                text: "덩다리 GPT"; font.bold: true; font.pixelSize: 42
+            }
+            Label {
+                width: parent.width; horizontalAlignment: Text.AlignHCenter
+                text: (root.hub.broadcast_subtitle || {}).status || ""
+                color: "#1769d1"; font.bold: true; font.pixelSize: 29
+            }
+            Label {
+                id: speechCaption
+                width: parent.width; horizontalAlignment: Text.AlignHCenter
+                text: (root.hub.broadcast_subtitle || {}).text || ""
+                textFormat: Text.PlainText; wrapMode: Text.Wrap
+                color: "#4e5968"; font.pixelSize: 26
+            }
+        }
     }
     Item {
         id: footer
