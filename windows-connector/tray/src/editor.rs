@@ -2,7 +2,7 @@
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Manager, State, WebviewUrl, WebviewWindowBuilder};
 use tauri_plugin_dialog::DialogExt;
-use toss_agent::CommandEntry;
+use toss_agent::{config::MinimapCrop, CommandEntry};
 use toss_proto::deck::{DeckLayout, HaEntity, HubReply, HubRequest, KeyAction};
 use toss_proto::msg::Action;
 
@@ -64,6 +64,7 @@ pub struct DeckData {
     commands: Vec<CommandEntry>,
     presentmon_path: Option<std::path::PathBuf>,
     minimap_fps: u8,
+    minimap_crop: Option<MinimapCrop>,
 }
 
 #[tauri::command]
@@ -76,7 +77,14 @@ pub async fn deck_load(state: State<'_, AppState>) -> Result<DeckData, String> {
     match state.agent.request(HubRequest::GetDeck).await.map_err(|e| e.to_string())? {
         HubReply::Deck { layout, images } => {
             let cfg = state.agent.config().load();
-            Ok(DeckData { layout, images, commands: cfg.commands, presentmon_path: cfg.presentmon_path, minimap_fps: cfg.minimap_fps })
+            Ok(DeckData {
+                layout,
+                images,
+                commands: cfg.commands,
+                presentmon_path: cfg.presentmon_path,
+                minimap_fps: cfg.minimap_fps,
+                minimap_crop: cfg.minimap_crop,
+            })
         }
         other => Err(format!("예상 못한 응답 / unexpected: {other:?}")),
     }
@@ -115,7 +123,11 @@ pub async fn deck_save(
     programs: Vec<ProgramIn>,
     presentmon_path: Option<String>,
     minimap_fps: Option<u8>,
+    minimap_crop: Option<MinimapCrop>,
 ) -> Result<(), String> {
+    if minimap_crop.is_some_and(|crop| !crop.valid()) {
+        return Err("미니맵 좌표와 크기를 확인해 주세요".into());
+    }
     if minimap_fps.is_some_and(|fps| !(1..=60).contains(&fps)) {
         return Err("미니맵 프레임에 1~60 사이 정수를 입력해 주세요".into());
     }
@@ -188,6 +200,7 @@ pub async fn deck_save(
             if let Some(fps) = minimap_fps {
                 c.minimap_fps = fps;
             }
+            c.minimap_crop = minimap_crop;
             c.wow_minimap = layout.pages.iter().any(|p| {
                 p.program.as_deref().is_some_and(|exe| exe.eq_ignore_ascii_case("Wow.exe"))
                     && p.keys.iter().any(|k| matches!(k.action, KeyAction::Metric { metric: toss_proto::deck::MetricKind::Minimap }))

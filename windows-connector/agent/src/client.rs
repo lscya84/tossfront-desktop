@@ -324,7 +324,8 @@ async fn session(
                         }
                     }
                     if let Some(window) = window.filter(|_| minimap.is_none()) {
-                        minimap = Some(tokio::task::spawn_blocking(move || (window, crate::minimap::capture(window))));
+                        let crop = local.minimap_crop;
+                        minimap = Some(tokio::task::spawn_blocking(move || (window, crate::minimap::capture(window, crop))));
                     }
                 }
             }
@@ -350,7 +351,8 @@ async fn session(
                         }
                     }
                     if let Some(window) = window.filter(|_| minimap.is_none()) {
-                        minimap = Some(tokio::task::spawn_blocking(move || (window, crate::minimap::capture(window))));
+                        let crop = local.minimap_crop;
+                        minimap = Some(tokio::task::spawn_blocking(move || (window, crate::minimap::capture(window, crop))));
                     }
                     }
                     m.foreground = foreground.map(|app| app.program);

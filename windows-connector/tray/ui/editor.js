@@ -98,6 +98,7 @@ async function load() {
     if (!page()) pageId = "deck";
     $("presentmon").value = d.presentmon_path || "";
     $("minimap-fps").value = String(d.minimap_fps || 5);
+    for (const field of ["x", "y", "size"]) $("minimap-" + field).value = d.minimap_crop?.[field] ?? "";
     hubImages = new Set(d.images);
     progs = {};
     for (const c of d.commands) if (c.name.startsWith("k-")) progs[c.name] = { program: c.program, args: c.args || [] };
@@ -293,6 +294,13 @@ $("fps-permission").onclick = async () => {
 };
 
 $("minimap-fps").oninput = () => { if (layout) markDirty(); };
+for (const field of ["x", "y", "size"]) $("minimap-" + field).oninput = () => { if (layout) markDirty(); };
+$("minimap-crop-preset").onclick = () => {
+  $("minimap-x").value = "23.8";
+  $("minimap-y").value = "77.6";
+  $("minimap-size").value = "300";
+  markDirty();
+};
 $("presentmon").oninput = () => { if (layout) markDirty(); };
 
 function deviceGridGeometry(p) {
@@ -881,6 +889,7 @@ function renderAction() {
   if (kind === "web") { $("web-url").value = key.action.url; $("web-icon-url").value = ""; }
   $("appearance").hidden = readOnly(key.action) || kind === "immich";
   $("minimap-fps-row").hidden = kind !== "minimap";
+  $("minimap-crop-row").hidden = kind !== "minimap";
   $("f-immich").hidden = kind !== "immich";
   if (kind === "immich") $("immich-album").value = key.action.album;
   for (const f of ["run", "media", "volume", "ha", "hotkey"]) $("f-" + f).hidden = kind !== f && !(f === "ha" && ["sensor", "weather"].includes(kind));
@@ -1342,6 +1351,12 @@ $("backup-file").onchange = async (event) => {
 // ---------- 저장 / save ----------
 $("save").onclick = async () => {
   if (needsHubUpdate()) return;
+  const cropFields = ["x", "y", "size"].map((field) => $("minimap-" + field));
+  const minimapCrop = cropFields.some((input) => input.value || input.validity.badInput)
+    ? Object.fromEntries(cropFields.map((input, i) => [["x", "y", "size"][i], input.valueAsNumber]))
+    : null;
+  if (minimapCrop && cropFields.some((input) => !input.value || !input.checkValidity()))
+    return say("미니맵 좌표 X·Y와 크기를 모두 올바르게 입력해 주세요", true);
   const minimapFps = $("minimap-fps").valueAsNumber;
   if (!Number.isInteger(minimapFps) || minimapFps < 1 || minimapFps > 60) return say("미니맵 프레임에 1~60 사이 정수를 입력해 주세요", true);
   $("save").disabled = true;
@@ -1357,7 +1372,7 @@ $("save").onclick = async () => {
           const prog = progs[k.id] || { program: "", args: [] };
           programs.push({ key: k.id, label: k.label || "버튼", program: prog.program, args: prog.args || [] });
         }
-    await invoke("deck_save", { layout, images, programs, presentmonPath: $("presentmon").value.trim(), minimapFps });
+    await invoke("deck_save", { layout, images, programs, presentmonPath: $("presentmon").value.trim(), minimapFps, minimapCrop });
     for (const s of needed) hubImages.add(s);
     dirty = false;
     say("저장했어요");

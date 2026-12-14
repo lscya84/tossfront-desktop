@@ -34,6 +34,40 @@ impl Paths {
     }
 }
 
+/// WoW client-relative origin (percent) and square side (source pixels).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct MinimapCrop {
+    pub x: f64,
+    pub y: f64,
+    pub size: usize,
+}
+
+impl MinimapCrop {
+    pub fn valid(self) -> bool {
+        (0.0..100.0).contains(&self.x) && (0.0..100.0).contains(&self.y) && (1..=320).contains(&self.size)
+    }
+
+    #[cfg(any(windows, test))]
+    pub(crate) fn bounds(self, w: usize, h: usize) -> Option<(usize, usize, usize)> {
+        if !self.valid() || self.size > w.min(h) {
+            return None;
+        }
+        let x = ((w as f64 * self.x / 100.0).round() as usize).min(w - self.size);
+        let y = ((h as f64 * self.y / 100.0).round() as usize).min(h - self.size);
+        Some((x, y, self.size))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn minimap_crop_matches_wqhd_and_stays_inside_client() {
+    let crop = MinimapCrop { x: 23.8, y: 77.6, size: 300 };
+    assert_eq!(crop.bounds(2560, 1440), Some((609, 1117, 300)));
+    assert_eq!(crop.bounds(1920, 1080), Some((457, 780, 300)));
+    assert!(!MinimapCrop { x: f64::NAN, ..crop }.valid());
+    assert!(!MinimapCrop { size: 321, ..crop }.valid());
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -50,6 +84,7 @@ pub struct Config {
     pub profile_programs: Vec<String>,
     pub wow_minimap: bool,
     pub minimap_fps: u8,
+    pub minimap_crop: Option<MinimapCrop>,
     pub presentmon_path: Option<PathBuf>,
 }
 
@@ -65,6 +100,7 @@ impl Default for Config {
             profile_programs: Vec::new(),
             wow_minimap: false,
             minimap_fps: 5,
+            minimap_crop: None,
             presentmon_path: None,
         }
     }

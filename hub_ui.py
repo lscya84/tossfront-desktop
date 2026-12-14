@@ -67,7 +67,7 @@ def watch():
                                 volumes[event["fingerprint"]] = {"level": level, "muted": muted}
                         elif kind == "minimap":
                             png = event.get("png")
-                            if isinstance(png, str) and len(png) <= 280000 and re.fullmatch(r"[A-Za-z0-9+/=]+", png):
+                            if isinstance(png, str) and len(png) <= 420000 and re.fullmatch(r"[A-Za-z0-9+/=]+", png):
                                 minimap_frames[event["fingerprint"]] = (time.monotonic(), png, True, event.get("fps"))
                             elif png is None:
                                 minimap_frames.pop(event["fingerprint"], None)
@@ -82,7 +82,7 @@ def watch():
                             foreground = m.get("foreground")
                             png = m.get("minimap_png")
                             frame = png or m.get("minimap_bmp")
-                            if isinstance(foreground, str) and foreground.lower() == "wow.exe" and isinstance(frame, str) and len(frame) <= (280000 if png else 66000) and re.fullmatch(r"[A-Za-z0-9+/=]+", frame):
+                            if isinstance(foreground, str) and foreground.lower() == "wow.exe" and isinstance(frame, str) and len(frame) <= (420000 if png else 66000) and re.fullmatch(r"[A-Za-z0-9+/=]+", frame):
                                 minimap_frames[event["fingerprint"]] = (time.monotonic(), frame, bool(png), None)
                             elif not isinstance(foreground, str) or foreground.lower() != "wow.exe":
                                 minimap_frames.pop(event["fingerprint"], None)

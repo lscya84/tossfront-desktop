@@ -9,7 +9,7 @@ use windows::Win32::{
     UI::WindowsAndMessaging::{GetClientRect, GetForegroundWindow},
 };
 
-pub fn capture(window: isize) -> Option<String> {
+pub fn capture(window: isize, crop: Option<crate::config::MinimapCrop>) -> Option<String> {
     let hwnd = HWND(window as *mut _);
     unsafe {
         if GetForegroundWindow() != hwnd {
@@ -44,7 +44,7 @@ pub fn capture(window: isize) -> Option<String> {
             let frame =
                 if !old.0.is_null() && !bits.is_null() && PrintWindow(hwnd, dc, PRINT_WINDOW_FLAGS(3)).as_bool() && GetForegroundWindow() == hwnd {
                     let pixels = std::slice::from_raw_parts(bits.cast::<u8>(), w as usize * h as usize * 4);
-                    encode_png(pixels, w as usize, h as usize)
+                    encode_png(pixels, w as usize, h as usize, crop)
                 } else {
                     None
                 };
@@ -59,13 +59,18 @@ pub fn capture(window: isize) -> Option<String> {
     }
 }
 
-fn encode_png(pixels: &[u8], w: usize, h: usize) -> Option<String> {
-    let span = (w * 9 / 100).min(h / 5);
-    let side = span.min(256);
+fn encode_png(pixels: &[u8], w: usize, h: usize, crop: Option<crate::config::MinimapCrop>) -> Option<String> {
+    let (left, top, span, side) = if let Some(crop) = crop {
+        let (left, top, span) = crop.bounds(w, h)?;
+        (left, top, span, span)
+    } else {
+        let span = (w * 9 / 100).min(h / 5);
+        (w - span, 0, span, span.min(256))
+    };
     let mut rgb = Vec::with_capacity(side * side * 3);
     for y in 0..side {
         for x in 0..side {
-            let i = ((y * span / side) * w + w - span + x * span / side) * 4;
+            let i = ((top + y * span / side) * w + left + x * span / side) * 4;
             rgb.extend([pixels[i + 2], pixels[i + 1], pixels[i]]);
         }
     }
