@@ -266,6 +266,24 @@ def config_directory():
     return Path(os.environ.get("TOSSFRONT_HUB_HOME") or
                 (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "tossfront-hub"))
 
+def broadcast_volume():
+    try:
+        level = int((config_directory() / "broadcast-volume").read_text())
+        return level if 0 <= level <= 100 else 50
+    except (OSError, ValueError):
+        return 50
+
+
+def save_broadcast_volume(level):
+    if type(level) is not int or not 0 <= level <= 100:
+        raise ValueError("invalid broadcast volume")
+    directory = config_directory()
+    with tempfile.NamedTemporaryFile(mode="w", dir=directory, delete=False) as temp:
+        temp.write(str(level))
+    os.replace(temp.name, directory / "broadcast-volume")
+    return level
+
+
 def ask_home_assistant(message, conversation_id):
     directory = config_directory()
     origin = json.loads((directory / "ha.json").read_text())["url"].rstrip("/")
@@ -516,6 +534,7 @@ class Handler(BaseHTTPRequestHandler):
             value["bluetooth"] = any(Path("/sys/class/bluetooth").glob("hci*"))
             value["external_mouse"] = external_mouse()
             with auto_lock:
+                value["broadcast_volume"] = broadcast_volume()
                 value["auto_brightness"] = {**auto_state, "level": current_brightness()}
             self.respond(200,value)
             if self.headers.get("X-Toss-Screen") == "qml" and not self.server.screen_seen.is_set():
@@ -525,11 +544,23 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(503,{})
 
     def do_POST(self):
-        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/update-install","/press","/power","/auto-brightness","/move-key","/assistant","/assistant-keyboard"):
+        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/update-install","/press","/power","/auto-brightness","/move-key","/assistant","/assistant-keyboard","/broadcast-volume"):
             return self.respond(403,{})
         try:
             if not self.matching_version():
                 return self.respond(409, {"error": "업데이트 적용 중"})
+            if self.path == "/broadcast-volume":
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 1 <= size <= 128:
+                    return self.respond(400, {})
+                payload = json.loads(self.rfile.read(size))
+                if not isinstance(payload, dict):
+                    return self.respond(400, {})
+                try:
+                    level = save_broadcast_volume(payload.get("level"))
+                except ValueError:
+                    return self.respond(400, {})
+                return self.respond(200, {"level": level})
             if self.path == "/assistant-keyboard":
                 subprocess.Popen(["onboard"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return self.respond(202, {})

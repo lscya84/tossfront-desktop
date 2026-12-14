@@ -17,6 +17,13 @@ Window {
     property var previewDeckPage: null
     property date clock: new Date()
     Timer { interval: 1000; repeat: true; running: true; onTriggered: root.clock = new Date() }
+    readonly property int broadcastVolume: root.hub.broadcast_volume ?? 50
+    property bool broadcastVolumeBusy: false
+    function adjustBroadcastVolume(delta) {
+        if (broadcastVolumeBusy || !hubReady || previewMode) return
+        broadcastVolumeBusy = true
+        hubCall("/broadcast-volume", {level: Math.max(0, Math.min(100, broadcastVolume + delta))})
+    }
     property bool assistantBusy: false
     property string assistantQuestion: ""
     property string assistantAnswer: ""
@@ -149,6 +156,14 @@ Window {
                 updateApplying = req.status === 409
                 const ok = req.status === 200
                 applyHubState(ok ? JSON.parse(req.responseText) : ({connected: [], items: []}), ok)
+            } else if (path === "/broadcast-volume") {
+                root.broadcastVolumeBusy = false
+                if (req.status === 200) {
+                    const update = Object.assign({}, root.hub)
+                    update.broadcast_volume = JSON.parse(req.responseText).level
+                    root.hub = update
+                } else root.notify("방송 볼륨을 변경하지 못했어요")
+                root.hubCall("/state")
             } else if (path === "/assistant") {
                 root.assistantBusy = false
                 const reply = req.status === 200 ? JSON.parse(req.responseText) : null
@@ -1287,8 +1302,24 @@ Window {
                     }
                 }
             }
+            Column {
+                visible: root.page === "사운드"
+                width: parent.width
+                spacing: 12
+                Label { text: "2호기 방송 볼륨 · " + root.broadcastVolume + "%"; font.pixelSize: 28; font.bold: true }
+                RowButton {
+                    label: "−  방송 볼륨 낮추기"
+                    enabled: !root.broadcastVolumeBusy && root.broadcastVolume > 0
+                    onActivated: root.adjustBroadcastVolume(-10)
+                }
+                RowButton {
+                    label: "+  방송 볼륨 높이기"
+                    enabled: !root.broadcastVolumeBusy && root.broadcastVolume < 100
+                    onActivated: root.adjustBroadcastVolume(10)
+                }
+            }
             Label {
-                visible: root.page !== "" && root.page !== "덩다리 GPT" && root.page !== "설정" && root.page !== "글자 크기" && root.page !== "PC 연결" && root.page !== "디스플레이"
+                visible: root.page !== "" && root.page !== "덩다리 GPT" && root.page !== "설정" && root.page !== "글자 크기" && root.page !== "PC 연결" && root.page !== "디스플레이" && root.page !== "사운드"
                 text: root.page === "글꼴" ? "현재 런처 글꼴: 프리텐다드" : "이 설정의 제어 기능은 아직 연결되지 않았어요."
                 font.pixelSize: 25; wrapMode: Text.WordWrap; width: parent.width
             }
