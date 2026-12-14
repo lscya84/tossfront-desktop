@@ -266,6 +266,26 @@ def config_directory():
     return Path(os.environ.get("TOSSFRONT_HUB_HOME") or
                 (Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "tossfront-hub"))
 
+def ask_home_assistant(message, conversation_id):
+    directory = config_directory()
+    origin = json.loads((directory / "ha.json").read_text())["url"].rstrip("/")
+    parsed = urllib.parse.urlsplit(origin)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
+        raise ValueError("HTTPS Home Assistant origin required")
+    token = (directory / "ha-token").read_text().strip()
+    data = {"agent_id": "conversation.deongdari_gpt", "language": "ko", "text": message}
+    if conversation_id:
+        data["conversation_id"] = conversation_id
+    request = urllib.request.Request(origin + "/api/conversation/process", data=json.dumps(data).encode(),
+                                     headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    with urllib.request.build_opener(NoRedirect).open(request, timeout=90) as response:
+        result = json.loads(response.read(65537))
+    if result["response"].get("response_type") == "error":
+        raise ValueError("assistant returned an error")
+    return {"answer": result["response"]["speech"]["plain"]["speech"],
+            "conversation_id": result.get("conversation_id")}
+
+
 BACKLIGHT = Path("/sys/class/backlight/backlight")
 auto_lock = threading.Lock()
 auto_wake = threading.Event()
@@ -505,11 +525,30 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(503,{})
 
     def do_POST(self):
-        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/update-install","/press","/power","/auto-brightness","/move-key"):
+        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/update-install","/press","/power","/auto-brightness","/move-key","/assistant","/assistant-keyboard"):
             return self.respond(403,{})
         try:
             if not self.matching_version():
                 return self.respond(409, {"error": "업데이트 적용 중"})
+            if self.path == "/assistant-keyboard":
+                subprocess.Popen(["onboard"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                return self.respond(202, {})
+            if self.path == "/assistant":
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 1 <= size <= 8192:
+                    return self.respond(400, {})
+                payload = json.loads(self.rfile.read(size))
+                if not isinstance(payload, dict):
+                    return self.respond(400, {})
+                message = payload.get("message")
+                session = payload.get("conversation_id", "")
+                if not isinstance(message, str) or not 1 <= len(message.strip()) <= 1000 or not isinstance(session, str) or len(session) > 128:
+                    return self.respond(400, {})
+                try:
+                    result = ask_home_assistant(message.strip(), session)
+                except (OSError, ValueError, KeyError, TypeError):
+                    return self.respond(502, {"error": "덩다리 GPT에 연결하지 못했어요."})
+                return self.respond(200, result)
             if self.path == "/move-key":
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 1 <= size <= 512:

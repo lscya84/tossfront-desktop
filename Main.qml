@@ -17,6 +17,19 @@ Window {
     property var previewDeckPage: null
     property date clock: new Date()
     Timer { interval: 1000; repeat: true; running: true; onTriggered: root.clock = new Date() }
+    property bool assistantBusy: false
+    property string assistantQuestion: ""
+    property string assistantAnswer: ""
+    property string assistantSession: ""
+    function askAssistant() {
+        const question = assistantInput.text.trim()
+        if (assistantBusy || !question || previewMode) return
+        assistantQuestion = question
+        assistantAnswer = ""
+        assistantInput.text = ""
+        assistantBusy = true
+        hubCall("/assistant", {message: question, conversation_id: assistantSession})
+    }
     property var hub: ({connected: [], items: []})
     readonly property var receiverUpdate: hub.update || ({})
     readonly property bool updateBadge: !!receiverUpdate.latest && receiverUpdate.latest !== receiverUpdate.current
@@ -136,6 +149,11 @@ Window {
                 updateApplying = req.status === 409
                 const ok = req.status === 200
                 applyHubState(ok ? JSON.parse(req.responseText) : ({connected: [], items: []}), ok)
+            } else if (path === "/assistant") {
+                root.assistantBusy = false
+                const reply = req.status === 200 ? JSON.parse(req.responseText) : null
+                root.assistantAnswer = reply ? reply.answer : "덩다리 GPT에 연결하지 못했어요."
+                if (reply && reply.conversation_id) root.assistantSession = reply.conversation_id
             } else if (path === "/move-key") {
                 if (req.status !== 200) root.notify("이 위치에는 놓을 수 없어요")
                 hubCall("/state")
@@ -385,6 +403,11 @@ Window {
                     c.moveTo(14-r*0.7071,21-r*0.7071)
                     c.arc(14,21,r,Math.PI*1.25,Math.PI*1.75)
                 }
+            } else if (kind === "microphone") {
+                c.roundedRect(10, 2, 8, 15, 4, 4)
+                c.moveTo(7, 12); c.lineTo(7, 13); c.arc(14, 13, 7, Math.PI, 0, true)
+                c.moveTo(14, 20); c.lineTo(14, 25)
+                c.moveTo(10, 25); c.lineTo(18, 25)
             } else if (kind === "settings") {
                 c.arc(14,14,7,0,Math.PI*2)
                 for (let i=0;i<8;i++) {
@@ -981,6 +1004,16 @@ Window {
                         font.bold: true; font.pixelSize: 34
                     }
                     StatusIcon {
+                        visible: root.page === "" || root.page === "덩다리 GPT"
+                        anchors.verticalCenter: parent.verticalCenter
+                        kind: "microphone"; lit: root.page === "덩다리 GPT"
+                        description: "덩다리 GPT"
+                        onActivated: {
+                            root.navigate("덩다리 GPT")
+                            assistantInput.forceActiveFocus()
+                        }
+                    }
+                    StatusIcon {
                         anchors.verticalCenter: parent.verticalCenter
                         kind: "settings"; lit: root.page === "설정"
                         description: root.updateBadge ? "설정 · 수신기 업데이트 있음" : "설정"
@@ -1112,7 +1145,40 @@ Window {
             }
             Label { visible: root.page !== "" && root.page !== "설정"; text: root.page; font.bold: true; font.pixelSize: 52; bottomPadding: 24 }
 
-            RowButton { visible: root.page !== ""; label: "뒤로"; onActivated: root.navigate(root.page === "설정" ? "" : "설정") }
+            RowButton { visible: root.page !== ""; label: "뒤로"; onActivated: root.navigate(["설정", "덩다리 GPT"].includes(root.page) ? "" : "설정") }
+            Column {
+                visible: root.page === "덩다리 GPT"
+                width: parent.width
+                spacing: 12
+                Label { text: root.assistantBusy ? "생각하는 중…" : "대기 중"; font.pixelSize: 22 }
+                Label {
+                    visible: root.assistantQuestion !== ""
+                    width: parent.width; wrapMode: Text.Wrap
+                    text: root.assistantQuestion; textFormat: Text.PlainText; font.pixelSize: 25
+                }
+                Flickable {
+                    width: parent.width; height: 330; clip: true
+                    contentHeight: assistantText.height
+                    Label {
+                        id: assistantText
+                        width: parent.width; wrapMode: Text.Wrap
+                        text: root.assistantAnswer; textFormat: Text.PlainText; font.pixelSize: 24
+                    }
+                }
+                Rectangle {
+                    width: parent.width; height: 64; radius: 18; color: "white"
+                    TextInput {
+                        id: assistantInput
+                        anchors.fill: parent; anchors.margins: 15
+                        maximumLength: 1000; clip: true
+                        font.pixelSize: 25; selectByMouse: true
+                        onAccepted: root.askAssistant()
+                        onActiveFocusChanged: if (activeFocus && !root.previewMode) root.hubCall("/assistant-keyboard")
+                    }
+                }
+                RowButton { label: "키보드"; onActivated: { assistantInput.forceActiveFocus(); if (assistantInput.activeFocus) root.hubCall("/assistant-keyboard") } }
+                RowButton { label: "보내기"; enabled: !root.assistantBusy; onActivated: root.askAssistant() }
+            }
             Label {
                 visible: root.page === "PC 연결"
                 text: !root.hubReady ? "수신기에 연결할 수 없어요" : root.hub.connected.length ? "PC " + root.hub.connected.length + "대 연결됨" : "연결된 PC 없음"
@@ -1222,7 +1288,7 @@ Window {
                 }
             }
             Label {
-                visible: root.page !== "" && root.page !== "설정" && root.page !== "글자 크기" && root.page !== "PC 연결" && root.page !== "디스플레이"
+                visible: root.page !== "" && root.page !== "덩다리 GPT" && root.page !== "설정" && root.page !== "글자 크기" && root.page !== "PC 연결" && root.page !== "디스플레이"
                 text: root.page === "글꼴" ? "현재 런처 글꼴: 프리텐다드" : "이 설정의 제어 기능은 아직 연결되지 않았어요."
                 font.pixelSize: 25; wrapMode: Text.WordWrap; width: parent.width
             }

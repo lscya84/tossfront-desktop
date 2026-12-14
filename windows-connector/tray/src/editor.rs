@@ -24,11 +24,11 @@ pub async fn configure_fps_permission() -> Result<(), String> {
         .await
         .map_err(|_| "FPS 권한 설정을 끝내지 못했어요".to_owned())?
         .map_err(|_| "Windows 권한 설정을 열지 못했어요".to_owned())?;
-        return match status.code() {
+        match status.code() {
             Some(0) => Ok(()),
             Some(2) => Err("Windows 관리자 승인이 취소됐어요".into()),
             _ => Err("FPS 권한을 설정하지 못했어요. PC 관리자에게 확인해 주세요".into()),
-        };
+        }
     }
     #[cfg(not(windows))]
     Err("FPS 권한 설정은 Windows에서만 지원해요".into())
