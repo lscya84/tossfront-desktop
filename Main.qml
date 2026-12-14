@@ -171,6 +171,7 @@ Window {
                 root.assistantBusy = false
                 const reply = req.status === 200 ? JSON.parse(req.responseText) : null
                 root.assistantAnswer = reply ? reply.answer : "덩다리 GPT에 연결하지 못했어요."
+                if (reply && !reply.speech_queued) root.notify("답변은 받았지만 음성 재생을 요청하지 못했어요")
                 if (reply && reply.conversation_id) root.assistantSession = reply.conversation_id
             } else if (path === "/move-key") {
                 if (req.status !== 200) root.notify("이 위치에는 놓을 수 없어요")

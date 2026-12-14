@@ -319,8 +319,22 @@ def ask_home_assistant(message, conversation_id):
         result = json.loads(response.read(65537))
     if result["response"].get("response_type") == "error":
         raise ValueError("assistant returned an error")
-    return {"answer": result["response"]["speech"]["plain"]["speech"],
-            "conversation_id": result.get("conversation_id")}
+    answer = result["response"]["speech"]["plain"]["speech"]
+    spoken = " ".join(answer.split())
+    speech_queued = False
+    if spoken:
+        if len(spoken) > 300:
+            spoken = spoken[:299].rstrip() + "…"
+        payload = {"target": "2", "message": spoken}
+        speech = urllib.request.Request(origin + "/api/services/script/tossfront_announce",
+                                         data=json.dumps(payload).encode(), headers=dict(request.header_items()))
+        try:
+            with urllib.request.build_opener(NoRedirect).open(speech, timeout=8):
+                speech_queued = True
+        except OSError:
+            pass  # Preserve the displayed answer when speech is unavailable.
+    return {"answer": answer, "conversation_id": result.get("conversation_id"), "speech_queued": speech_queued}
+
 
 
 BACKLIGHT = Path("/sys/class/backlight/backlight")
