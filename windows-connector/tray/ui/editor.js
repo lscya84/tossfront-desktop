@@ -296,9 +296,7 @@ $("fps-permission").onclick = async () => {
 $("minimap-fps").oninput = () => { if (layout) markDirty(); };
 for (const field of ["x", "y", "size"]) $("minimap-" + field).oninput = () => { if (layout) markDirty(); };
 $("minimap-crop-preset").onclick = () => {
-  $("minimap-x").value = "23.8";
-  $("minimap-y").value = "77.6";
-  $("minimap-size").value = "300";
+  for (const field of ["x", "y", "size"]) $("minimap-" + field).value = "";
   markDirty();
 };
 $("presentmon").oninput = () => { if (layout) markDirty(); };

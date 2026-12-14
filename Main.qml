@@ -601,7 +601,7 @@ Window {
                         anchors.fill: parent
                         visible: minimapImage.front === 0
                         asynchronous: true
-                        fillMode: Image.PreserveAspectCrop
+                        fillMode: Image.Stretch
                         cache: false
                         onStatusChanged: if (status === Image.Ready && String(source) === minimapImage.frame) minimapImage.front = 0
                     }
@@ -610,7 +610,7 @@ Window {
                         anchors.fill: parent
                         visible: minimapImage.front === 1
                         asynchronous: true
-                        fillMode: Image.PreserveAspectCrop
+                        fillMode: Image.Stretch
                         cache: false
                         onStatusChanged: if (status === Image.Ready && String(source) === minimapImage.frame) minimapImage.front = 1
                     }
