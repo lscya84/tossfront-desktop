@@ -228,3 +228,8 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--primary) inset; }
 .page-edit .program { color: var(--dim); font-size: 13px; white-space: nowrap; }
 .page-edit .remove { background: transparent; color: var(--danger); }
 .size { white-space: nowrap; }
+
+/* 속성 패널 / Inspector */
+#insp .row input[type="color"] { flex: none; width: 44px; height: 30px; padding: 3px; border-radius: 8px; cursor: pointer; }
+#insp .row input[type="number"] { flex: none; width: 72px; text-align: right; }
+#kind-name { color: var(--text); font-weight: 600; }

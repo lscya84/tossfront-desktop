@@ -131,11 +131,6 @@
             <p id="paste-hint" class="paste-hint">Ctrl+V로 이미지 붙여넣기<br><small>또는 파일을 끌어다 놓기</small></p>
           </div>
           <div class="row"><span>확대</span><input type="range" id="zoom" min="1" max="4" step="0.01" value="1"></div>
-          <div class="row"><span>모양</span>
-            <div class="seg" id="mask">
-              <button data-v="none">네모</button><button data-v="rounded">둥근 네모</button><button data-v="circle">원</button>
-            </div>
-          </div>
           <div class="row"><span>바탕</span><div class="swatches" id="bg"></div></div>
           <div class="row"><button id="image-file">이미지 파일</button><input id="image-input" type="file" accept="image/*" hidden><button id="exe-icon">EXE 아이콘</button></div>
           <div class="row end"><button id="img-clear" class="ghost">이미지 지우기</button></div>
@@ -144,12 +139,16 @@
         <section class="card">
           <label class="row"><span>이름</span><input id="label" maxlength="24"></label>
           <label class="row">캡션 위치<select id="style-caption"><option value="inside">카드 안</option><option value="below">카드 아래</option><option value="hidden">숨김</option></select></label>
-          <label class="row">카드 모양<select id="style-shape"><option value="rounded">둥근 모서리</option><option value="none">직각</option><option value="circle">둥글게</option></select></label>
-          <label class="row">테두리<input id="style-border" type="checkbox"></label>
-          <label class="row">투명 배경<input id="style-transparent" type="checkbox"></label>
+          <div class="row"><span>모양</span>
+            <div class="seg" id="mask">
+              <button data-v="none">네모</button><button data-v="rounded">둥근 네모</button><button data-v="circle">원</button>
+            </div>
+          </div>
+          <label class="row">테두리<input id="style-border" type="checkbox" class="toggle"></label>
+          <label class="row">투명 배경<input id="style-transparent" type="checkbox" class="toggle"></label>
           <label class="row">글꼴<select id="style-font"><option value="pretendard">Pretendard</option><option value="sans">기본 산세리프</option><option value="mono">고정폭</option><option value="noto_sans_kr">본고딕</option><option value="noto_serif_kr">본명조</option><option value="noto_mono_kr">본고딕 고정폭</option><option value="jua">주아 · 통통한 제목체</option><option value="gaegu">개구 · 손글씨</option><option value="dongle">동글 · 둥근 글씨</option></select></label>
           <label class="row">글자 크기<input id="style-size" type="number" min="12" max="36"></label>
-          <label class="row">굵게<input id="style-bold" type="checkbox"></label>
+          <label class="row">굵게<input id="style-bold" type="checkbox" class="toggle"></label>
           <label class="row">글자 색<input id="style-color" type="color"></label>
           <div id="caption-background-fields" class="fields">
             <label class="row">캡션 배경 모양<select id="style-caption_shape"><option value="rounded">둥근 라벨</option><option value="none">사각 라벨</option><option value="circle">알약형</option></select></label>
@@ -159,7 +158,8 @@
         </section>
 
         <section class="card">
-          <label class="row"><span>동작</span>
+          <div class="row" id="kind-row" hidden><span>종류</span><b id="kind-name"></b></div>
+          <label class="row" id="act-row"><span>동작</span>
             <select id="act">
               <option value="none">없음</option>
               <option value="hotkey" id="act-hotkey">키 입력·단축키</option><option value="text_input">텍스트 입력</option>
@@ -223,7 +223,7 @@
           <label class="row">높이(칸) <input id="widget-height" type="number" min="1" max="6"></label>
         </section>
         <button id="duplicate-widget">카드 복제</button>
-        <button id="del" class="danger">버튼 삭제</button>
+        <button id="del" class="danger">카드 삭제</button>
       </div>
     </aside>
   </main>

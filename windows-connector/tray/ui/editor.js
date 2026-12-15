@@ -330,9 +330,10 @@ function fitGrid() {
 }
 
 const fonts = {pretendard:"Pretendard, sans-serif", sans:"sans-serif", mono:"monospace", noto_sans_kr:'"Noto Sans CJK KR", "Noto Sans KR", sans-serif', noto_serif_kr:'"Noto Serif CJK KR", "Noto Serif KR", serif', noto_mono_kr:'"Noto Sans Mono CJK KR", "Noto Sans Mono CJK KR", monospace', jua:"Jua, sans-serif", gaegu:"Gaegu, sans-serif", dongle:"Dongle, sans-serif"};
-const styles = ["caption","shape","border","transparent","font","size","bold","color","caption_background","caption_opacity","caption_shape"];
+const styles = ["caption","border","transparent","font","size","bold","color","caption_background","caption_opacity","caption_shape"];
 function appearance(key) {
-  return {caption_background:"#191f28",caption_opacity:75,caption_shape:"rounded",caption:key.image ? (key.show_label ? "below" : "hidden") : "inside", shape:"rounded", border:false, transparent:false, font:"pretendard", size:14, bold:false, color:"#191f28", ...key.appearance};
+  return {caption_background:"#191f28",caption_opacity:0, // 기기 기본값과 같게 / match the device default
+    caption_shape:"rounded",caption:key.image ? (key.show_label ? "below" : "hidden") : "inside", shape:"rounded", border:false, transparent:false, font:"pretendard", size:14, bold:false, color:"#191f28", ...key.appearance};
 }
 for (const name of styles) {
   $("style-" + name).onchange = () => {
@@ -820,10 +821,11 @@ async function selectKey(id) {
   $("caption-background-fields").hidden = appearance(key).caption !== "inside";
   for (const [name, value] of Object.entries(appearance(key))) {
     const input = $("style-" + name);
+    if (!input) continue; // 모양은 위쪽 모양 버튼이 맡음 / shape is handled by the shape buttons
     if (input.type === "checkbox") input.checked = value;
     else input.value = value;
   }
-  setSeg("mask", key.mask || "rounded");
+  setSeg("mask", key.appearance?.shape || key.mask || "rounded");
   renderSwatches();
   renderAction();
   const src = key.source || key.image;
@@ -872,13 +874,19 @@ function actionKind(a) {
   return { run: "run", media_key: "media", volume: "volume", sleep: "sleep", lock: "lock" }[k] || "none";
 }
 
+const BUTTON_ACTIONS = new Set(["none", "hotkey", "text_input", "web", "run", "media", "volume", "sleep", "lock", "ha"]);
 function renderAction() {
   const key = sel();
   const kind = actionKind(key.action);
+  // 표시 위젯은 종류만 보여 주고, 버튼만 동작을 고름 / Display widgets show their kind; only buttons pick an action.
+  const button = BUTTON_ACTIONS.has(kind);
+  $("act-row").hidden = !button;
+  $("kind-row").hidden = button;
   for (const option of $("act").options) {
-    option.hidden = !canAddAction(option.value) && option.value !== kind;
+    option.hidden = !BUTTON_ACTIONS.has(option.value) || (!canAddAction(option.value) && option.value !== kind);
   }
   $("act").value = kind;
+  if (!button) $("kind-name").textContent = $("act").selectedOptions[0]?.textContent || kind;
   $("f-web").hidden = kind !== "web";
   $("f-text-input").hidden = kind !== "text_input";
   if (kind === "text_input") $("input-text").value = key.action.text;
@@ -1142,9 +1150,14 @@ $("zoom").oninput = () => {
 };
 for (const b of $("mask").children)
   b.onclick = () => {
-    sel().mask = b.dataset.v;
+    // 이미지 마스크와 카드 모양을 하나로 / One shape for both the image mask and the card.
+    const key = sel();
+    key.mask = b.dataset.v;
+    // 이미지 버튼은 굽는 마스크로 충분, 그 밖에는 기기가 카드 모양을 그림
+    // Image keys get the baked mask; otherwise the device draws the card shape.
+    if (key.appearance || !key.image) key.appearance = { ...appearance(key), shape: b.dataset.v };
     setSeg("mask", b.dataset.v);
-    changed(true);
+    changed(!!edit);
   };
 $("img-clear").onclick = () => {
   edit = null;
