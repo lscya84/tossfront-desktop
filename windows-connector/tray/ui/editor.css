@@ -85,34 +85,29 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--primary) inset; }
 .page-edit .program { color: var(--dim); font-size: 13px; white-space: nowrap; }
 .page-edit .remove { background: transparent; color: var(--danger); }
 
-/* ---------- 무대: 큰 편집 캔버스 + 작은 기기 미리보기 / stage: large canvas, small device preview ---------- */
+/* ---------- 무대: 편집 화면과 기기 미리보기를 같은 크기로 나란히 / stage: edit and device preview side by side at the same size ---------- */
 .stage {
-  flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) 188px; align-items: stretch;
+  flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch;
   background: #fff; border: 1px solid var(--line); border-radius: 20px;
 }
-.preview-pane { min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; }
+.preview-pane { min-width: 0; min-height: 0; padding: 12px; display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 6px; }
 .preview-pane h2 { font-size: 13px; }
 .preview-pane p { color: var(--sub); text-align: center; font-size: 11px; }
 .preview-frame {
   isolation: isolate; overflow: hidden; position: relative; border-radius: 10px;
-  flex: 0 1 auto; width: 100%; max-height: 100%; aspect-ratio: 800 / 1280; background: #fff; box-shadow: 0 0 0 1px var(--line);
+  flex: 1 1 0; min-height: 0; width: auto; max-width: 100%; aspect-ratio: 800 / 1280; background: var(--bg); box-shadow: 0 0 0 1px var(--line);
 }
-.preview-pane:not(.edit-pane) { padding: 12px; border-left: 1px solid var(--line); background: var(--bg); border-radius: 0 20px 20px 0; }
+.preview-pane + .preview-pane { border-left: 1px solid var(--line); }
 #preview-image { width: 100%; height: 100%; object-fit: contain; display: block; }
 #preview-status { position: absolute; inset: 0; display: grid; place-content: center; padding: 12px; }
 
-/* 편집 캔버스: 크기는 editor.js fitGrid가 기기 비율로 정함 / Canvas geometry comes from fitGrid in editor.js. */
-.edit-pane { padding: 12px 16px; }
-.edit-pane > p { display: none; }
-.edit-frame {
-  --frame-scale: .25; position: relative; isolation: isolate; overflow: hidden;
-  flex: 1 1 0; min-height: 0; width: 100%; max-height: none; aspect-ratio: auto; box-shadow: none;
-  display: flex; flex-direction: column; background: var(--bg); border-radius: 14px;
-}
+/* 편집 화면: 미리보기와 같은 800×1280 틀, 배율은 editor.js fitGrid가 정함
+   Edit frame: same 800×1280 frame as the preview; fitGrid in editor.js sets the scale. */
+.edit-frame { --frame-scale: .25; display: flex; flex-direction: column; }
 .edit-frame header { font-size: max(14px, calc(42px * var(--frame-scale))); font-weight: 700; padding: calc(24px * var(--frame-scale)); margin-bottom: calc(12px * var(--frame-scale)); }
 
 /* ---------- 격자와 카드 / grid and cards ---------- */
-.grid { display: grid; max-height: 100%; grid-auto-rows: var(--widget-row, 85px); margin: auto; }
+.grid { display: grid; grid-auto-rows: var(--widget-row, 85px); margin-inline: auto; }
 .cell { position: relative; display: flex; flex-direction: column; align-items: center; min-width: 0; }
 .slot {
   flex: 1; min-height: 0; width: 100%; display: flex; align-items: center; justify-content: center; position: relative; overflow: hidden;
