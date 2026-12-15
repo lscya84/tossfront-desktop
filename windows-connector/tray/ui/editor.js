@@ -96,7 +96,6 @@ async function load() {
     const d = await invoke("deck_load");
     layout = d.layout;
     if (!page()) pageId = "deck";
-    $("presentmon").value = d.presentmon_path || "";
     $("minimap-fps").value = String(d.minimap_fps || 5);
     for (const field of ["x", "y", "size"]) $("minimap-" + field).value = d.minimap_crop?.[field] ?? "";
     hubImages = new Set(d.images);
@@ -131,7 +130,6 @@ function renderWidgetCatalog() {
 
 function renderAll() {
   for (const b of $("tabs").children) b.classList.toggle("on", b.dataset.page === pageId);
-  $("ha").hidden = pageId !== "home";
   const p = page();
   renderProfiles();
   $("app-profile-card").hidden = p.id !== "deck" && p.program === undefined;
@@ -278,28 +276,12 @@ $("profile-remove").onclick = () => {
   choosePage("deck");
   markDirty();
 };
-$("fps-permission").onclick = async () => {
-  const button = $("fps-permission");
-  const status = $("fps-permission-status");
-  button.disabled = true;
-  status.textContent = "Windows 관리자 승인 창을 확인해 주세요.";
-  try {
-    await invoke("configure_fps_permission");
-    status.textContent = "권한을 설정했어요. Windows에서 로그아웃 후 다시 로그인해 주세요.";
-  } catch (error) {
-    status.textContent = String(error);
-  } finally {
-    button.disabled = false;
-  }
-};
-
 $("minimap-fps").oninput = () => { if (layout) markDirty(); };
 for (const field of ["x", "y", "size"]) $("minimap-" + field).oninput = () => { if (layout) markDirty(); };
 $("minimap-crop-preset").onclick = () => {
   for (const field of ["x", "y", "size"]) $("minimap-" + field).value = "";
   markDirty();
 };
-$("presentmon").oninput = () => { if (layout) markDirty(); };
 
 function deviceGridGeometry(p) {
   const gap = 24;
@@ -1370,7 +1352,7 @@ $("save").onclick = async () => {
           const prog = progs[k.id] || { program: "", args: [] };
           programs.push({ key: k.id, label: k.label || "버튼", program: prog.program, args: prog.args || [] });
         }
-    await invoke("deck_save", { layout, images, programs, presentmonPath: $("presentmon").value.trim(), minimapFps, minimapCrop });
+    await invoke("deck_save", { layout, images, programs, minimapFps, minimapCrop });
     for (const s of needed) hubImages.add(s);
     dirty = false;
     say("저장했어요");
@@ -1382,19 +1364,10 @@ $("save").onclick = async () => {
 };
 
 // ---------- 스마트홈 연결 / Home Assistant ----------
+// 연결 설정은 설정 화면에서 / Connection settings live on the settings screen.
 function haState(reply) {
-  const s = $("ha-state");
-  if (reply.url) $("ha-url").value = reply.url;
-  if (!reply.configured) {
-    s.textContent = "설정 안 됨";
-    s.className = "ha-state";
-  } else if (reply.ok) {
-    s.textContent = "● 연결됨";
-    s.className = "ha-state on";
-  } else {
-    s.textContent = (reply.error || "연결 안 됨").split(" / ")[0];
-    s.className = "ha-state bad";
-  }
+  if (!reply.configured) haCatalogStatus = "설정에서 Home Assistant를 연결해 주세요.";
+  else if (!reply.ok) haCatalogStatus = (reply.error || "Home Assistant에 연결하지 못했어요.").split(" / ")[0];
   return reply.ok;
 }
 
@@ -1406,29 +1379,12 @@ async function loadHa() {
       if (layout) renderGrid();
     }
   } catch (e) {
-    $("ha-state").textContent = String(e).split(" / ")[0];
     haCatalogStatus = "HA 기기 목록을 불러오지 못했습니다. 연결을 확인해 주세요.";
   }
   renderHaCatalog();
   if (sel()) renderAction();
 }
 
-$("ha-save").onclick = async () => {
-  $("ha-state").textContent = "확인 중…";
-  $("ha-state").className = "ha-state";
-  try {
-    const reply = await invoke("ha_config", { url: $("ha-url").value, token: $("ha-token").value || null });
-    $("ha-token").value = "";
-    entities = [];
-    if (haState(reply)) entities = await invoke("ha_entities");
-    if (sel()) renderAction();
-  } catch (e) {
-    $("ha-state").textContent = String(e).split(" / ")[0];
-    haCatalogStatus = "HA 기기 목록을 불러오지 못했습니다. 연결을 확인해 주세요.";
-    $("ha-state").className = "ha-state bad";
-  }
-  renderHaCatalog();
-};
 
 // ---------- 연결 상태 / link ----------
 function setLink(s) {
