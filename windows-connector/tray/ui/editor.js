@@ -310,28 +310,24 @@ function deviceGridGeometry(p) {
   return {gap, caption, side};
 }
 
-// 기기와 같은 비율로 캔버스에 맞춰 키운다 / Scale the device geometry to fill the canvas.
+// 미리보기와 같은 배율로 기기 격자를 그린다 / Draw the device grid at the same scale as the preview.
 function fitGrid() {
   if (!layout) return;
   const p = page();
   const grid = $("grid");
   const frame = $("edit-frame");
   const dev = deviceGridGeometry(p);
-  const devWidth = dev.side * p.columns + dev.gap * (p.columns - 1);
-  const devHeight = p.rows * (dev.side + dev.caption) + dev.gap * (p.rows - 1);
-  const width = frame.clientWidth - 32;
-  const height = frame.clientHeight - $("edit-title").offsetHeight - 24;
-  const scale = Math.max(0.15, Math.min(1, width / devWidth, height / devHeight));
-  const side = Math.floor(dev.side * scale);
-  const gap = Math.round(dev.gap * scale);
-  const caption = Math.round(dev.caption * scale);
+  const scale = frame.clientWidth / 800 || .25;
+  const side = dev.side * scale;
+  const gap = dev.gap * scale;
+  const caption = dev.caption * scale;
   frame.style.setProperty("--frame-scale", scale);
   frame.style.setProperty("--cap-height", caption + "px");
   grid.style.gap = gap + "px";
   grid.style.width = side * p.columns + gap * (p.columns - 1) + "px";
   grid.style.setProperty("--widget-row", (side + caption) + "px");
-  grid.style.setProperty("--widget-font", Math.max(11, side * .15) + "px");
-  grid.style.setProperty("--widget-value-font", Math.max(12, side * .20) + "px");
+  grid.style.setProperty("--widget-font", Math.max(9, 17 * scale, side * .15) + "px");
+  grid.style.setProperty("--widget-value-font", Math.max(10, side * .20) + "px");
 }
 
 const fonts = {pretendard:"Pretendard, sans-serif", sans:"sans-serif", mono:"monospace", noto_sans_kr:'"Noto Sans CJK KR", "Noto Sans KR", sans-serif', noto_serif_kr:'"Noto Serif CJK KR", "Noto Serif KR", serif', noto_mono_kr:'"Noto Sans Mono CJK KR", "Noto Sans Mono CJK KR", monospace', jua:"Jua, sans-serif", gaegu:"Gaegu, sans-serif", dongle:"Dongle, sans-serif"};
