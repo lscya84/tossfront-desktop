@@ -233,3 +233,16 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--primary) inset; }
 #insp .row input[type="color"] { flex: none; width: 44px; height: 30px; padding: 3px; border-radius: 8px; cursor: pointer; }
 #insp .row input[type="number"] { flex: none; width: 72px; text-align: right; }
 #kind-name { color: var(--text); font-weight: 600; }
+
+/* 큰 편집 캔버스 + 작은 기기 미리보기 / Large edit canvas with a small device preview. */
+.stage { grid-template-columns: minmax(0, 1fr) 188px; }
+.edit-pane { padding: 12px 16px; }
+.edit-frame { flex: 1 1 0; width: 100%; aspect-ratio: auto; max-width: none; box-shadow: none; border-radius: 14px; display: flex; flex-direction: column; }
+.edit-frame header { font-size: max(14px, calc(42px * var(--frame-scale))); }
+.edit-frame #grid { margin: auto; }
+.edit-frame .cap { height: var(--cap-height, 13px); flex: 0 0 var(--cap-height, 13px); font-size: max(11px, calc(22px * var(--frame-scale))); line-height: var(--cap-height, 13px); }
+.edit-frame .slot { border-radius: max(8px, calc(21px * var(--frame-scale))); }
+.edit-pane > p { display: none; }
+.preview-pane:not(.edit-pane) { padding: 12px; background: var(--bg); border-radius: 0 20px 20px 0; }
+.preview-pane:not(.edit-pane) .preview-frame { flex: 0 1 auto; width: 100%; max-height: 100%; background: #fff; }
+.swatches { flex-wrap: wrap; justify-content: flex-end; }
