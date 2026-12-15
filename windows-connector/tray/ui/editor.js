@@ -309,24 +309,28 @@ function deviceGridGeometry(p) {
   return {gap, caption, side};
 }
 
+// 기기와 같은 비율로 캔버스에 맞춰 키운다 / Scale the device geometry to fill the canvas.
 function fitGrid() {
   if (!layout) return;
   const p = page();
   const grid = $("grid");
-  const scale = $("edit-frame").clientWidth / 800;
-  const gap = 6;
-  const caption = 13;
   const frame = $("edit-frame");
-  const width = frame.clientWidth - 20;
-  const height = frame.clientHeight - $("edit-title").offsetHeight - 12;
-  const side = Math.max(26, Math.floor(Math.min((width - gap * (p.columns - 1)) / p.columns,
-    (height - p.rows * caption - gap * (p.rows - 1)) / p.rows)));
+  const dev = deviceGridGeometry(p);
+  const devWidth = dev.side * p.columns + dev.gap * (p.columns - 1);
+  const devHeight = p.rows * (dev.side + dev.caption) + dev.gap * (p.rows - 1);
+  const width = frame.clientWidth - 32;
+  const height = frame.clientHeight - $("edit-title").offsetHeight - 24;
+  const scale = Math.max(0.15, Math.min(1, width / devWidth, height / devHeight));
+  const side = Math.floor(dev.side * scale);
+  const gap = Math.round(dev.gap * scale);
+  const caption = Math.round(dev.caption * scale);
   frame.style.setProperty("--frame-scale", scale);
+  frame.style.setProperty("--cap-height", caption + "px");
   grid.style.gap = gap + "px";
   grid.style.width = side * p.columns + gap * (p.columns - 1) + "px";
   grid.style.setProperty("--widget-row", (side + caption) + "px");
-  grid.style.setProperty("--widget-font", Math.max(11, side * .20) + "px");
-  grid.style.setProperty("--widget-value-font", Math.max(12, side * .25) + "px");
+  grid.style.setProperty("--widget-font", Math.max(11, side * .15) + "px");
+  grid.style.setProperty("--widget-value-font", Math.max(12, side * .20) + "px");
 }
 
 const fonts = {pretendard:"Pretendard, sans-serif", sans:"sans-serif", mono:"monospace", noto_sans_kr:'"Noto Sans CJK KR", "Noto Sans KR", sans-serif', noto_serif_kr:'"Noto Serif CJK KR", "Noto Serif KR", serif', noto_mono_kr:'"Noto Sans Mono CJK KR", "Noto Sans Mono CJK KR", monospace', jua:"Jua, sans-serif", gaegu:"Gaegu, sans-serif", dongle:"Dongle, sans-serif"};
