@@ -88,10 +88,6 @@
           <p id="ha-catalog-status" role="status"></p>
           <div id="ha-catalog-items"></div>
         </section>
-        <div id="home-extra" class="row" hidden>
-          <button type="button" draggable="true" data-kind="immich">Immich 앨범</button><button type="button" draggable="true" data-kind="photo">사진</button>
-          <button type="button" draggable="true" data-kind="calendar">시계·날짜</button>
-        </div>
         <div id="widgets" aria-label="끌어서 추가할 위젯">
           <section class="widget-group">
             <h3>PC 성능</h3>
@@ -104,7 +100,7 @@
               <button type="button" draggable="true" data-widget="minimap">와우 미니맵</button>
             </div>
           </section>
-          <section class="widget-group">
+          <section class="widget-group" data-group="smarthome">
             <h3>스마트홈</h3>
             <div class="widget-options">
               <button type="button" draggable="true" data-widget="ha">HA 제어</button>
@@ -117,7 +113,10 @@
             <div class="widget-options">
               <button type="button" draggable="true" data-widget="none">기본 버튼</button>
               <button type="button" draggable="true" data-widget="run">PC 프로그램</button>
-              <button type="button" draggable="true" data-widget="photo">사진</button><button type="button" draggable="true" data-widget="calendar">시계·날짜</button><button type="button" draggable="true" data-widget="clock">시계</button>
+              <button type="button" draggable="true" data-widget="photo">사진</button>
+              <button type="button" draggable="true" data-widget="immich">Immich 앨범</button>
+              <button type="button" draggable="true" data-widget="calendar">시계·날짜</button>
+              <button type="button" draggable="true" data-widget="clock">시계</button>
               <button type="button" draggable="true" data-widget="date">날짜</button>
             </div>
           </section>

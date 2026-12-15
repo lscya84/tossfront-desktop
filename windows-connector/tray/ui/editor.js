@@ -124,7 +124,8 @@ function renderWidgetCatalog() {
       button.hidden = !canAddAction(button.dataset.widget);
       button.setAttribute("aria-pressed", "false");
     }
-    group.hidden = buttons.every((button) => button.hidden);
+    // 스마트홈 탭은 위쪽 HA 기기 목록이 이 그룹을 대신함 / On the smart home tab the HA device list replaces this group.
+    group.hidden = buttons.every((button) => button.hidden) || (pageId === "home" && group.dataset.group === "smarthome");
   }
 }
 
@@ -408,8 +409,6 @@ const homeDomains = [
 function renderHaCatalog() {
   const home = pageId === "home";
   $("ha-catalog").hidden = !home;
-  $("widgets").hidden = home;
-  $("home-extra").hidden = !home;
   if (!home) return;
   const terms = $("ha-catalog-search").value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const list = $("ha-catalog-items");
@@ -453,14 +452,6 @@ function renderHaCatalog() {
   $("ha-catalog-status").textContent = count ? `${count}개 · 불러온 시점의 상태` : entities.length ? "표시할 기기가 없습니다." : haCatalogStatus;
 }
 $("ha-catalog-search").oninput = renderHaCatalog;
-for (const button of $("home-extra").querySelectorAll("[data-kind]")) {
-  button.onclick = () => {
-    selectedEntity = null;
-    selectedWidget = button.dataset.kind;
-    say("배치할 빈 칸을 눌러 주세요");
-  };
-  button.ondragstart = (event) => event.dataTransfer.setData("application/x-toss-widget", button.dataset.kind);
-}
 
 function placeEntity(id, slot) {
   const entity = entities.find((e) => e.entity_id === id && homeDomains.some(([, domains]) => domains.includes(e.domain)));
@@ -502,7 +493,7 @@ function placeWidget(kind, slot) {
   say("빈 칸에 위젯을 놓아 주세요", true);
 }
 
-const samples = {none:"＋", run:"▣", ha:"켜짐", sensor:"24.3 °C", weather:"맑음 · 19 °C", cpu:"24%", gpu:"56%", ram:"62%", fps:"120 FPS", system:"CPU 24% · GPU 56%\nRAM 62% · FPS 120", clock:"13:57", date:"12.11", photo:"▧", calendar:"13:57 · 12.11", minimap:"◎ 미니맵"};
+const samples = {none:"＋", run:"▣", ha:"켜짐", sensor:"24.3 °C", weather:"맑음 · 19 °C", cpu:"24%", gpu:"56%", ram:"62%", fps:"120 FPS", system:"CPU 24% · GPU 56%\nRAM 62% · FPS 120", clock:"13:57", date:"12.11", photo:"▧", calendar:"13:57 · 12.11", immich:"▧ 앨범", minimap:"◎ 미니맵"};
 for (const widget of $("widgets").querySelectorAll("[data-widget]")) {
   const thumbnail = document.createElement("span");
   thumbnail.className = "widget-thumbnail";
