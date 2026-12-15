@@ -210,3 +210,21 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--primary) inset; }
 .resize-handle { width: 14px; height: 14px; border-radius: 7px 0 7px 0; }
 .resize-handle::after { content: ""; }
 
+
+/* 페이지 탭 한 줄 / One row of page tabs, matching the device's bottom tabs. */
+.bar { min-width: 0; }
+.tabs { min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs button { white-space: nowrap; flex: none; max-width: 160px; overflow: hidden; text-overflow: ellipsis; }
+.tabs button.app::before { content: ""; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--primary); margin-right: 6px; vertical-align: middle; }
+.tab-add-wrap { position: relative; flex: none; }
+.tab-add { width: 36px; height: 36px; padding: 0; border-radius: 10px; font-size: 18px; line-height: 1; background: var(--card); color: var(--sub); }
+.add-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 5; min-width: 150px; background: var(--card); border-radius: 12px; padding: 6px;
+  box-shadow: 0 6px 24px rgba(25, 31, 40, 0.14); display: flex; flex-direction: column; }
+.add-menu button { background: transparent; color: var(--text); text-align: left; padding: 10px 12px; }
+.add-menu button:hover:not(:disabled) { background: var(--bg); }
+.page-edit { flex-direction: row; align-items: center; gap: 8px; padding: 10px 12px; }
+.page-edit input { flex: 1; }
+.page-edit .program { color: var(--dim); font-size: 13px; white-space: nowrap; }
+.page-edit .remove { background: transparent; color: var(--danger); }
+.size { white-space: nowrap; }

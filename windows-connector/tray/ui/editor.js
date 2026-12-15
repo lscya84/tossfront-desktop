@@ -129,50 +129,83 @@ function renderWidgetCatalog() {
 }
 
 function renderAll() {
-  for (const b of $("tabs").children) b.classList.toggle("on", b.dataset.page === pageId);
   const p = page();
-  renderProfiles();
-  $("app-profile-card").hidden = p.id !== "deck" && p.program === undefined;
-  renderManualPages();
+  renderTabs();
+  renderPageEdit();
   renderWidgetCatalog();
   renderHaCatalog();
-  $("profile-fields").hidden = p.program === undefined;
-  $("profile-program").textContent = p.program || "";
-  $("profile-name").value = p.program ? customProfileName(p) : "";
 
   $("cols").value = p.columns;
   $("rows").value = p.rows;
   renderGrid();
 }
 
-function manualPages() {
-  return layout.pages.filter((p) => !p.program && p.id.startsWith("page-"));
+// ---------- 페이지 탭 / page tabs ----------
+// 기기 아래쪽 탭과 같은 순서: 스트림덱, 스마트홈, 용도별 페이지, 앱 프로필
+// Same order as the device's bottom tabs: deck, smart home, custom pages, app profiles.
+const MAX_MANUAL = 4;
+const manualPages = () => layout.pages.filter((p) => !p.program && p.id.startsWith("page-"));
+const appPages = () => layout.pages.filter((p) => p.program !== undefined);
+const customProfileName = (p) => (p.name && p.name !== "앱 프로필" ? p.name : "");
+// 기기 Main.qml profileTabName과 같은 규칙 / Same rule as profileTabName on the device.
+function tabName(p) {
+  if (p.program === undefined) return p.name;
+  const name = customProfileName(p).trim() || (p.program || "새 앱").replace(/\.exe$/i, "");
+  return /^wow(?:classic|t)?$/i.test(name) ? name.toUpperCase() : name;
 }
-function renderManualPages() {
-  const extras = manualPages();
-  const current = extras.indexOf(page());
-  $("manual-pages").replaceChildren(new Option("용도별 페이지", ""), ...extras.map((p) => new Option(p.name,p.id)));
-  $("manual-pages").value = current >= 0 ? pageId : "";
-  $("page-edit").hidden = current < 0;
-  $("page-add").disabled = extras.length >= 4;
-  if (current < 0) return;
-  $("page-name").value = page().name;
-  $("page-up").disabled = current === 0;
-  $("page-down").disabled = current === extras.length - 1;
+
+function renderTabs() {
+  const pages = ["deck", "home"].map((id) => layout.pages.find((p) => p.id === id)).filter(Boolean).concat(manualPages(), appPages());
+  $("tabs").replaceChildren(...pages.map((p) => {
+    const b = document.createElement("button");
+    b.role = "tab";
+    b.textContent = tabName(p);
+    b.title = p.program || "";
+    b.classList.toggle("on", p.id === pageId);
+    b.classList.toggle("app", p.program !== undefined);
+    b.setAttribute("aria-selected", String(p.id === pageId));
+    b.onclick = () => choosePage(p.id);
+    return b;
+  }));
+  $("page-add").disabled = manualPages().length >= MAX_MANUAL;
 }
-$("manual-pages").onchange = () => { if ($("manual-pages").value) choosePage($("manual-pages").value); };
+
+function renderPageEdit() {
+  const p = page();
+  const manual = manualPages().indexOf(p);
+  const app = p.program !== undefined;
+  $("page-edit").hidden = manual < 0 && !app;
+  if ($("page-edit").hidden) return;
+  $("page-name").value = app ? customProfileName(p) : p.name;
+  $("page-name").placeholder = app ? "비워 두면 프로그램 이름" : "탭 이름";
+  $("profile-program").textContent = app ? p.program : "";
+  $("profile-program").hidden = !app;
+  $("page-up").hidden = $("page-down").hidden = app;
+  $("page-up").disabled = manual <= 0;
+  $("page-down").disabled = manual === manualPages().length - 1;
+}
+
+function closeAddMenu() { $("add-menu").hidden = true; }
+$("tab-add").onclick = (e) => {
+  e.stopPropagation();
+  if (layout) $("add-menu").hidden = !$("add-menu").hidden;
+};
+document.addEventListener("click", (e) => { if (!$("add-menu").contains(e.target)) closeAddMenu(); });
 $("page-add").onclick = () => {
-  if (!layout || manualPages().length >= 4) return;
+  closeAddMenu();
+  if (!layout || manualPages().length >= MAX_MANUAL) return;
   const id = "page-" + newId().slice(2);
-  layout.pages.push({id,name:"새 페이지",columns:4,rows:3,keys:[]});
+  layout.pages.push({ id, name: "새 페이지", columns: 4, rows: 3, keys: [] });
   choosePage(id);
   markDirty();
-  $("page-name").focus();
+  $("page-name").select();
 };
-$("page-name").onchange = () => {
-  page().name = $("page-name").value.trim() || "새 페이지";
+$("page-name").oninput = () => {
+  const p = page();
+  p.name = p.program !== undefined ? $("page-name").value.trim() : $("page-name").value.trim() || "새 페이지";
+  renderTabs();
+  $("edit-title").textContent = tabName(p);
   markDirty();
-  renderAll();
 };
 function reorderPage(delta) {
   const extras = manualPages();
@@ -187,18 +220,14 @@ function reorderPage(delta) {
 }
 $("page-up").onclick = () => reorderPage(-1);
 $("page-down").onclick = () => reorderPage(1);
-
-function customProfileName(p) {
-  return p.name && p.name !== "앱 프로필" ? p.name : "";
-}
-
-function renderProfiles() {
-  $("profiles").replaceChildren(
-    new Option("앱 선택", ""),
-    ...layout.pages.filter((p) => p.program !== undefined).map((p) => new Option(customProfileName(p) || p.program || "새 앱", p.id)),
-  );
-  $("profiles").value = page().program === undefined ? "" : pageId;
-}
+$("page-remove").onclick = () => {
+  const p = page();
+  if (!p || p.id === "deck" || p.id === "home") return;
+  if (p.keys.length && !window.confirm(`'${tabName(p)}' 탭과 카드 ${p.keys.length}개를 지울까요?`)) return;
+  layout.pages = layout.pages.filter((x) => x.id !== p.id);
+  choosePage("deck");
+  markDirty();
+};
 
 function choosePage(id) {
   pageId = id;
@@ -207,7 +236,6 @@ function choosePage(id) {
   renderAll();
 }
 
-$("profiles").onchange = () => choosePage($("profiles").value || "deck");
 let processes = [];
 
 function renderProcesses() {
@@ -238,6 +266,7 @@ async function refreshProcesses() {
 }
 
 $("profile-add").onclick = () => {
+  closeAddMenu();
   if (!layout) return;
   $("process-filter").value = "";
   $("process-picker").showModal();
@@ -261,19 +290,6 @@ $("process-select").onclick = () => {
   const id = newId();
   layout.pages.push({ id, name: "앱 프로필", program, columns: 4, rows: 3, keys: [] });
   choosePage(id);
-  markDirty();
-};
-$("profile-name").oninput = () => {
-  const p = page();
-  if (!p?.program) return;
-  p.name = $("profile-name").value.trim();
-  renderProfiles();
-  markDirty();
-};
-$("profile-remove").onclick = () => {
-  if (!page() || page().program === undefined) return;
-  layout.pages = layout.pages.filter((p) => p.id !== pageId);
-  choosePage("deck");
   markDirty();
 };
 $("minimap-fps").oninput = () => { if (layout) markDirty(); };
@@ -481,7 +497,7 @@ function placeWidget(kind, slot) {
   say("빈 칸에 위젯을 놓아 주세요", true);
 }
 
-const samples = {none:"＋", run:"▣", ha:"켜짐", sensor:"24.3 °C", weather:"맑음 · 19 °C", cpu:"24%", gpu:"56%", ram:"62%", fps:"120 FPS", system:"CPU 24% · GPU 56%\nRAM 62% · FPS 120", clock:"13:57", date:"12.11", photo:"▧", calendar:"13:57 · 12.11"};
+const samples = {none:"＋", run:"▣", ha:"켜짐", sensor:"24.3 °C", weather:"맑음 · 19 °C", cpu:"24%", gpu:"56%", ram:"62%", fps:"120 FPS", system:"CPU 24% · GPU 56%\nRAM 62% · FPS 120", clock:"13:57", date:"12.11", photo:"▧", calendar:"13:57 · 12.11", minimap:"◎ 미니맵"};
 for (const widget of $("widgets").querySelectorAll("[data-widget]")) {
   const thumbnail = document.createElement("span");
   thumbnail.className = "widget-thumbnail";
@@ -570,7 +586,7 @@ let renderTimer;
 let previewRevision = 0;
 let previewBusy = false;
 async function renderDevicePreview(p) {
-  $("edit-title").textContent = p.id === "home" ? "스마트홈" : p.program || p.name || "스트림덱";
+  $("edit-title").textContent = p.id === "home" ? "스마트홈" : p.id === "deck" ? "스트림덱" : tabName(p);
   const revision = ++previewRevision;
   const draft = structuredClone(p);
   clearTimeout(renderTimer);
@@ -1252,8 +1268,6 @@ $("shortcut").oninput = () => {
   key.action.shortcut = $("shortcut").value.trim();
   markDirty();
 };
-for (const b of $("tabs").children)
-  b.onclick = () => { if (layout) choosePage(b.dataset.page); };
 for (const id of ["cols", "rows"]) {
   $(id).replaceChildren(
     ...[2, 3, 4, 5, 6].map((n) => {

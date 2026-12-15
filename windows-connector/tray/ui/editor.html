@@ -38,9 +38,13 @@
   <main class="body">
     <section class="left">
       <div class="bar">
-        <div class="tabs" id="tabs">
-          <button data-page="deck" class="on">스트림덱</button>
-          <button data-page="home">스마트홈</button>
+        <div class="tabs" id="tabs" role="tablist" aria-label="페이지"></div>
+        <div class="tab-add-wrap">
+          <button id="tab-add" class="tab-add" aria-label="페이지 추가" aria-haspopup="menu">+</button>
+          <div id="add-menu" class="add-menu" role="menu" hidden>
+            <button id="page-add" role="menuitem">용도별 페이지</button>
+            <button id="profile-add" role="menuitem">앱 프로필</button>
+          </div>
         </div>
         <span class="grow"></span>
         <label class="size">배열
@@ -48,24 +52,11 @@
         </label>
       </div>
 
-      <div class="card fields">
-        <div class="row"><select id="manual-pages" aria-label="용도별 페이지"></select><button id="page-add">페이지 추가</button></div>
-        <div class="row" id="page-edit" hidden>
-          <input id="page-name" aria-label="페이지 이름" maxlength="24">
-          <button id="page-up" aria-label="앞으로">↑</button><button id="page-down" aria-label="뒤로">↓</button>
-        </div>
-      </div>
-      <div class="card fields" id="app-profile-card" hidden>
-        <div class="row">
-          <label for="profiles">앱 프로필</label>
-          <select id="profiles" aria-label="앱 프로필"></select>
-          <button id="profile-add">프로세스 추가</button>
-        </div>
-        <div class="fields" id="profile-fields" hidden>
-          <span id="profile-program"></span>
-          <label class="row">탭 이름 <input id="profile-name" maxlength="24" placeholder="비워 두면 프로그램 이름"></label>
-          <button id="profile-remove">이 프로필 삭제</button>
-        </div>
+      <div class="card page-edit" id="page-edit" hidden>
+        <input id="page-name" aria-label="탭 이름" maxlength="24">
+        <span id="profile-program" class="program"></span>
+        <button id="page-up" aria-label="앞으로">←</button><button id="page-down" aria-label="뒤로">→</button>
+        <button id="page-remove" class="remove">삭제</button>
       </div>
 
       <div class="stage">
