@@ -66,16 +66,6 @@
           <label class="row">탭 이름 <input id="profile-name" maxlength="24" placeholder="비워 두면 프로그램 이름"></label>
           <button id="profile-remove">이 프로필 삭제</button>
         </div>
-        <label class="row">FPS <input id="presentmon" placeholder="PresentMon 1.x 실행 파일 경로 (선택)" spellcheck="false"></label>
-        <div class="row"><button id="fps-permission">FPS 권한 설정</button><span id="fps-permission-status" role="status">권한이 없으면 FPS가 표시되지 않아요.</span></div>
-      </div>
-
-      <div class="card ha" id="ha">
-        <span class="ha-title">Home Assistant</span>
-        <input id="ha-url" placeholder="http://homeassistant.local:8123" spellcheck="false">
-        <input id="ha-token" type="password" placeholder="장기 토큰 (비워 두면 기존 값 유지)" autocomplete="off">
-        <button id="ha-save">연결 확인</button>
-        <span id="ha-state" class="ha-state"></span>
       </div>
 
       <div class="stage">
@@ -120,7 +110,7 @@
               <button type="button" draggable="true" data-widget="gpu">GPU</button>
               <button type="button" draggable="true" data-widget="ram">RAM</button>
               <button type="button" draggable="true" data-widget="fps">FPS</button>
-          <button type="button" data-widget="minimap">와우 미니맵</button>
+              <button type="button" draggable="true" data-widget="minimap">와우 미니맵</button>
             </div>
           </section>
           <section class="widget-group">

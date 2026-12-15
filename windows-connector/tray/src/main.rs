@@ -43,6 +43,7 @@ struct View {
     paused: bool,
     metrics_ms: u64,
     commands: Vec<CommandEntry>,
+    presentmon_path: Option<std::path::PathBuf>,
     /// 새 버전 번호 / Newer version, if any.
     update: Option<String>,
 }
@@ -68,6 +69,7 @@ fn get_view(app: AppHandle, state: State<'_, AppState>) -> View {
         paused: state.paused.load(Ordering::Relaxed),
         metrics_ms: cfg.metrics_ms,
         commands: cfg.commands,
+        presentmon_path: cfg.presentmon_path,
         update: state.update.lock().unwrap().as_ref().map(|r| r.version.clone()),
     }
 }
@@ -372,6 +374,7 @@ fn main() {
             editor::deck_image,
             editor::deck_save,
             editor::configure_fps_permission,
+            editor::save_presentmon,
             editor::validate_deck_backup,
             editor::render_deck_preview,
             editor::ha_status,

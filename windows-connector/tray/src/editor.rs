@@ -157,13 +157,8 @@ pub async fn deck_save(
             })
         })
         .collect::<Result<Vec<_>, String>>()?;
-    let presentmon_path =
-        presentmon_path.map(|path| std::path::PathBuf::from(path.trim().trim_matches('"'))).filter(|path| !path.as_os_str().is_empty());
-    if presentmon_path.as_ref().is_some_and(|path| {
-        !path.is_absolute() || !path.is_file() || !path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
-    }) {
-        return Err("PresentMon 실행 파일(.exe)의 전체 경로를 지정해 주세요".into());
-    }
+    // 설정 화면으로 옮겨서 값이 올 때만 바꾼다 / Moved to settings; only change it when sent.
+    let presentmon_path = presentmon_path.as_deref().map(parse_presentmon).transpose()?;
     // PC 실행 버튼은 자기 id만 실행할 수 있다 / A PC run key may only run its own id.
     for k in layout.pages.iter().flat_map(|p| p.keys.iter()) {
         if let KeyAction::Pc { action: Action::Run { name } } = &k.action {
@@ -196,7 +191,9 @@ pub async fn deck_save(
         .agent
         .config()
         .update(|c| {
-            c.presentmon_path = presentmon_path;
+            if let Some(path) = presentmon_path {
+                c.presentmon_path = path;
+            }
             if let Some(fps) = minimap_fps {
                 c.minimap_fps = fps;
             }
@@ -238,6 +235,25 @@ pub async fn deck_save(
         })
         .map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// 빈 값은 사용 안 함, 아니면 절대 경로의 .exe / Empty disables, otherwise an absolute .exe path.
+fn parse_presentmon(path: &str) -> Result<Option<std::path::PathBuf>, String> {
+    let path = std::path::PathBuf::from(path.trim().trim_matches('"'));
+    if path.as_os_str().is_empty() {
+        return Ok(None);
+    }
+    if !path.is_absolute() || !path.is_file() || !path.extension().and_then(|ext| ext.to_str()).is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) {
+        return Err("PresentMon 실행 파일(.exe)의 전체 경로를 지정해 주세요".into());
+    }
+    Ok(Some(path))
+}
+
+/// 설정 화면의 FPS 측정 프로그램 경로 저장 / Save the PresentMon path from settings.
+#[tauri::command]
+pub fn save_presentmon(state: State<'_, AppState>, path: String) -> Result<(), String> {
+    let path = parse_presentmon(&path)?;
+    state.agent.config().update(|c| c.presentmon_path = path).map(|_| ()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]

@@ -9,7 +9,7 @@ function go(name) {
   if (name === "home") { window.location.assign("editor.html"); return; }
   for (const v of document.querySelectorAll(".view")) v.hidden = v.id !== name;
   if (name === "pair") showStep("pair-addr");
-  if (name === "settings") renderSettings();
+  if (name === "settings") { renderSettings(); loadHa(); }
 }
 
 function showStep(id) {
@@ -115,6 +115,7 @@ function renderSettings() {
     row.append(text, del);
     box.append(row);
   });
+  if (document.activeElement !== $("presentmon")) $("presentmon").value = view.presentmon_path || "";
   $("version").textContent = `v${view.version}${view.update ? ` · 새 버전 ${view.update}` : ""}`;
 }
 
@@ -174,6 +175,64 @@ $("pair-yes").onclick = () => invoke("pair_confirm", { accept: true });
 $("pair-no").onclick = () => invoke("pair_confirm", { accept: false });
 $("pair-done").onclick = () => go("home");
 $("update").onclick = installUpdate;
+
+// FPS 측정 / FPS capture
+$("presentmon").onchange = async () => {
+  try {
+    await invoke("save_presentmon", { path: $("presentmon").value });
+    $("fps-permission-status").textContent = $("presentmon").value.trim() ? "경로를 저장했어요" : "PresentMon을 쓰지 않아요";
+  } catch (e) {
+    $("fps-permission-status").textContent = String(e);
+  }
+  await refresh();
+};
+$("fps-permission").onclick = async () => {
+  const button = $("fps-permission");
+  const status = $("fps-permission-status");
+  button.disabled = true;
+  status.textContent = "Windows 관리자 승인 창을 확인해 주세요";
+  try {
+    await invoke("configure_fps_permission");
+    status.textContent = "설정했어요. 로그아웃 후 다시 로그인해 주세요";
+  } catch (e) {
+    status.textContent = String(e);
+  } finally {
+    button.disabled = false;
+  }
+};
+
+// Home Assistant 연결 / Home Assistant connection
+function showHa(reply) {
+  const s = $("ha-state");
+  if (reply.url && document.activeElement !== $("ha-url")) $("ha-url").value = reply.url;
+  const [text, cls] = !reply.configured ? ["설정 안 됨", ""] : reply.ok ? ["● 연결됨", "on"] : [(reply.error || "연결 안 됨").split(" / ")[0], "bad"];
+  s.textContent = text;
+  s.className = "state " + cls;
+}
+async function loadHa() {
+  if (view?.status.state !== "connected") {
+    $("ha-state").textContent = "토스프론트와 연결되면 확인할 수 있어요";
+    $("ha-state").className = "state";
+    return;
+  }
+  try {
+    showHa(await invoke("ha_status"));
+  } catch (e) {
+    $("ha-state").textContent = String(e).split(" / ")[0];
+    $("ha-state").className = "state bad";
+  }
+}
+$("ha-save").onclick = async () => {
+  $("ha-state").textContent = "확인 중…";
+  $("ha-state").className = "state";
+  try {
+    showHa(await invoke("ha_config", { url: $("ha-url").value, token: $("ha-token").value || null }));
+    $("ha-token").value = "";
+  } catch (e) {
+    $("ha-state").textContent = String(e).split(" / ")[0];
+    $("ha-state").className = "state bad";
+  }
+};
 listen("update_available", ({ payload }) => {
   if (view) view.update = payload;
   renderUpdate(payload);
@@ -208,4 +267,5 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape") go("home");
 });
 
-refresh();
+// 처음 열 때도 저장된 값을 채움 / Fill saved values on first open
+refresh().then(() => { renderSettings(); loadHa(); });

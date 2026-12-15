@@ -39,12 +39,6 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--primary) inset; }
 .size { display: flex; align-items: center; gap: 6px; color: var(--sub); font-size: 13px; }
 .size select { padding: 6px 8px; background: var(--card); }
 
-.ha { flex-direction: row; align-items: center; gap: 8px; }
-.ha-title { font-weight: 600; white-space: nowrap; }
-.ha input { flex: 1; }
-.ha-state { font-size: 13px; color: var(--dim); white-space: nowrap; }
-.ha-state.on { color: var(--primary); }
-.ha-state.bad { color: var(--danger); }
 
 .stage { flex: 1; min-height: 0; background: #E5E8EB; border-radius: 20px; display: flex; align-items: center; justify-content: center; padding: 24px; }
 .grid { display: grid; gap: 14px 12px; width: 100%; max-height: 100%; }
@@ -205,3 +199,14 @@ input:focus, select:focus { box-shadow: 0 0 0 2px var(--primary) inset; }
 #home-extra { margin-top: 12px; }
 #home-extra button { min-height: 44px; background: var(--primary-soft); color: var(--primary-deep); }
 .slot.key.photo-widget img { object-fit: cover; }
+
+/* 검토 수정: 편집 틀은 창 높이에 맞추고, 채운 카드는 기기처럼 흰 카드로 보이게 함
+   Review fixes: fit frames to the available height and show filled cards like the device does. */
+.preview-pane { min-height: 0; }
+.preview-frame { flex: 1 1 0; min-height: 0; width: auto; max-width: 100%; height: auto; aspect-ratio: 800 / 1280; }
+.edit-frame { background: var(--bg); overflow: hidden; }
+.edit-frame .slot.key { box-shadow: 0 1px 3px rgba(25, 31, 40, 0.12); }
+.edit-frame .slot:not(.key) { background: transparent; }
+.resize-handle { width: 14px; height: 14px; border-radius: 7px 0 7px 0; }
+.resize-handle::after { content: ""; }
+
