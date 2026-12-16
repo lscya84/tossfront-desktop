@@ -357,7 +357,7 @@ def capture_until_silence(source, chunk_size=1920, max_frames=300):
     chunks = []
     voiced = False
     loud = quiet = 0
-    noise = 100.0
+    noise = 60.0
     for _ in range(max_frames):
         chunk = source.read(chunk_size)
         if len(chunk) != chunk_size:
@@ -365,7 +365,7 @@ def capture_until_silence(source, chunk_size=1920, max_frames=300):
         chunks.append(chunk)
         samples = array.array("h", chunk)
         rms = math.sqrt(sum(x * x for x in samples) / len(samples))
-        if rms >= max(250, noise * 2.5):
+        if rms >= max(120, noise * 1.7):
             loud += 1
             quiet = 0
             if loud >= 3:
@@ -416,6 +416,11 @@ def ask_voice_assistant(conversation_id):
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
         raise ValueError("HTTPS Home Assistant origin required")
     token = (directory / "ha-token").read_text().strip()
+    capture_card = config.get("assist_capture_card")
+    capture_gain = config.get("assist_capture_gain")
+    if capture_card and type(capture_gain) is int and 0 <= capture_gain <= 100:
+        subprocess.run(["amixer", "-c", capture_card, "sset", "Mic", f"{capture_gain}%", "cap"],
+                       timeout=3, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     pcm = record_voice(config["assist_capture_device"])
     pcm = subprocess.run(
         ["ffmpeg", "-nostdin", "-v", "error", "-f", "s16le", "-ar", "48000", "-ac", "1",

@@ -28,6 +28,45 @@ Window {
     property bool assistantVoiceBusy: false
     ListModel { id: assistantHistory }
     property string assistantSession: ""
+    property bool assistantKeyboard: false
+    property bool assistantKorean: true
+    property bool assistantShift: false
+    readonly property string hangulInitial: "ㄱㄲㄴㄷㄸㄹㅁㅂㅃㅅㅆㅇㅈㅉㅊㅋㅌㅍㅎ"
+    readonly property string hangulVowel: "ㅏㅐㅑㅒㅓㅔㅕㅖㅗㅘㅙㅚㅛㅜㅝㅞㅟㅠㅡㅢㅣ"
+    readonly property string hangulFinal: " ㄱㄲㄳㄴㄵㄶㄷㄹㄺㄻㄼㄽㄾㄿㅀㅁㅂㅄㅅㅆㅇㅈㅊㅋㅌㅍㅎ"
+    function composeHangul(value, key) {
+        const last = value.slice(-1), stem = value.slice(0, -1), vowel = hangulVowel.indexOf(key)
+        const syllable = (c, v, f) => String.fromCharCode(0xac00 + (c * 21 + v) * 28 + f)
+        const code = last.charCodeAt(0) - 0xac00
+        const compoundVowels = {"ㅗㅏ":"ㅘ","ㅗㅐ":"ㅙ","ㅗㅣ":"ㅚ","ㅜㅓ":"ㅝ","ㅜㅔ":"ㅞ","ㅜㅣ":"ㅟ","ㅡㅣ":"ㅢ"}
+        const compoundFinals = {"ㄱㅅ":"ㄳ","ㄴㅈ":"ㄵ","ㄴㅎ":"ㄶ","ㄹㄱ":"ㄺ","ㄹㅁ":"ㄻ","ㄹㅂ":"ㄼ","ㄹㅅ":"ㄽ","ㄹㅌ":"ㄾ","ㄹㅍ":"ㄿ","ㄹㅎ":"ㅀ","ㅂㅅ":"ㅄ"}
+        const initial = hangulInitial.indexOf(last)
+        if (last && initial >= 0 && vowel >= 0) return stem + syllable(initial, vowel, 0)
+        if (!(code >= 0 && code < 11172)) return value + key
+        const c = Math.floor(code / 588), v = Math.floor(code / 28) % 21, f = code % 28
+        if (vowel >= 0 && f === 0) {
+            const combined = compoundVowels[hangulVowel[v] + key]
+            return combined ? stem + syllable(c, hangulVowel.indexOf(combined), 0) : value + key
+        }
+        if (vowel >= 0 && f !== 0) {
+            const pair = Object.keys(compoundFinals).find(k => compoundFinals[k] === hangulFinal[f])
+            const next = hangulInitial.indexOf(pair ? pair[1] : hangulFinal[f])
+            return next < 0 ? value + key : stem + syllable(c, v, pair ? hangulFinal.indexOf(pair[0]) : 0) + syllable(next, vowel, 0)
+        }
+        const end = hangulFinal.indexOf(key)
+        if (f === 0 && end > 0) return stem + syllable(c, v, end)
+        const combined = compoundFinals[hangulFinal[f] + key]
+        return combined ? stem + syllable(c, v, hangulFinal.indexOf(combined)) : value + key
+    }
+    function assistantKey(key) {
+        const text = assistantInput.text
+        if (key === "⌫") assistantInput.text = Array.from(text).slice(0, -1).join("")
+        else if (key === "공백") assistantInput.text = text + " "
+        else if (key === "⇧") { assistantShift = !assistantShift; return }
+        else if (key === "한/영") { assistantKorean = !assistantKorean; assistantShift = false; return }
+        else assistantInput.text = assistantKorean ? composeHangul(text, key) : text + key
+        assistantShift = false
+    }
     function askAssistant() {
         const question = assistantInput.text.trim()
         if (assistantBusy || !question || previewMode) return
@@ -1033,7 +1072,6 @@ Window {
                         description: "덩다리 GPT"
                         onActivated: {
                             root.navigate("덩다리 GPT")
-                            assistantInput.forceActiveFocus()
                         }
                     }
                     StatusIcon {
@@ -1166,14 +1204,30 @@ Window {
                     color: "#8b95a1"; font.pixelSize: 23
                 }
             }
-            Label { visible: root.page !== "" && root.page !== "설정"; text: root.page; font.bold: true; font.pixelSize: 52; bottomPadding: 24 }
+            Label { visible: root.page !== "" && root.page !== "설정" && root.page !== "덩다리 GPT"; text: root.page; font.bold: true; font.pixelSize: 52; bottomPadding: 24 }
 
-            RowButton { visible: root.page !== ""; label: "뒤로"; onActivated: root.navigate(["설정", "덩다리 GPT"].includes(root.page) ? "" : "설정") }
+            RowButton { visible: root.page !== "" && root.page !== "덩다리 GPT"; label: "뒤로"; onActivated: root.navigate(["설정", "덩다리 GPT"].includes(root.page) ? "" : "설정") }
             Column {
                 visible: root.page === "덩다리 GPT"
                 width: parent.width
                 spacing: 12
-                Label { text: root.assistantBusy ? "생각하는 중…" : "대기 중"; font.pixelSize: 22 }
+                Label {
+                    width: parent.width; horizontalAlignment: Text.AlignHCenter
+                    text: "덩다리 GPT"; font.bold: true; font.pixelSize: 42
+                    Label {
+                        anchors.left: parent.left; anchors.verticalCenter: parent.verticalCenter
+                        width: 52; height: 52; text: "‹"; font.pixelSize: 42
+                        horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter
+                        Accessible.role: Accessible.Button; Accessible.name: "뒤로"
+                        Accessible.onPressAction: root.navigate("")
+                        TapHandler { onTapped: root.navigate("") }
+                    }
+                }
+                Label {
+                    width: parent.width; horizontalAlignment: Text.AlignHCenter
+                    text: root.assistantBusy ? "생각하는 중…" : "대기 중"
+                    color: "#1769d1"; font.bold: true; font.pixelSize: 29
+                }
                 Label {
                     width: parent.width
                     horizontalAlignment: Text.AlignHCenter
@@ -1182,7 +1236,7 @@ Window {
                 }
                 ListView {
                     id: assistantMessages
-                    width: parent.width; height: 480; clip: true; spacing: 14
+                    width: parent.width; height: root.assistantKeyboard ? 440 : 705; clip: true; spacing: 14
                     model: assistantHistory
                     delegate: Item {
                         required property bool mine
@@ -1211,20 +1265,58 @@ Window {
                         maximumLength: 1000; clip: true
                         font.pixelSize: 25; selectByMouse: true
                         onAccepted: root.askAssistant()
-                        onActiveFocusChanged: if (activeFocus && !root.previewMode) root.hubCall("/assistant-keyboard")
                     }
                 }
-                RowButton { label: "키보드"; onActivated: { assistantInput.forceActiveFocus(); if (assistantInput.activeFocus) root.hubCall("/assistant-keyboard") } }
-                RowButton {
-                    label: root.assistantVoiceBusy ? "듣는 중 · 답변 준비 중" : "말하기"
-                    enabled: !root.assistantBusy && !root.previewMode
-                    onActivated: {
-                        root.assistantBusy = true
-                        root.assistantVoiceBusy = true
-                        root.hubCall("/assistant-voice", {conversation_id: root.assistantSession})
+                Row {
+                    width: parent.width; spacing: 8
+                    RowButton {
+                        width: (parent.width - 2 * parent.spacing) / 3; height: 56
+                        label: root.assistantKeyboard ? "키보드 숨기기" : "키보드"; onActivated: root.assistantKeyboard = !root.assistantKeyboard
+                    }
+                    RowButton {
+                        width: (parent.width - 2 * parent.spacing) / 3; height: 56
+                        label: root.assistantVoiceBusy ? "듣는 중" : "말하기"
+                        enabled: !root.assistantBusy && !root.previewMode
+                        onActivated: {
+                            root.assistantKeyboard = false
+                            root.assistantBusy = true
+                            root.assistantVoiceBusy = true
+                            root.hubCall("/assistant-voice", {conversation_id: root.assistantSession})
+                        }
+                    }
+                    RowButton {
+                        width: (parent.width - 2 * parent.spacing) / 3; height: 56
+                        label: "보내기"; enabled: !root.assistantBusy; onActivated: root.askAssistant()
                     }
                 }
-                RowButton { label: "보내기"; enabled: !root.assistantBusy; onActivated: root.askAssistant() }
+                Column {
+                    visible: root.assistantKeyboard
+                    width: parent.width; spacing: 6
+                    Repeater {
+                        model: [
+                            "1 2 3 4 5 6 7 8 9 0",
+                            root.assistantKorean ? (root.assistantShift ? "ㅃ ㅉ ㄸ ㄲ ㅆ ㅛ ㅕ ㅑ ㅒ ㅖ" : "ㅂ ㅈ ㄷ ㄱ ㅅ ㅛ ㅕ ㅑ ㅐ ㅔ") : (root.assistantShift ? "Q W E R T Y U I O P" : "q w e r t y u i o p"),
+                            root.assistantKorean ? "ㅁ ㄴ ㅇ ㄹ ㅎ ㅗ ㅓ ㅏ ㅣ" : (root.assistantShift ? "A S D F G H J K L" : "a s d f g h j k l"),
+                            root.assistantKorean ? "⇧ ㅋ ㅌ ㅊ ㅍ ㅠ ㅜ ㅡ ⌫" : (root.assistantShift ? "⇧ Z X C V B N M ⌫" : "⇧ z x c v b n m ⌫"),
+                            "한/영 , 공백 . ? !"
+                        ]
+                        delegate: Row {
+                            required property string modelData
+                            property var keys: modelData.split(" ")
+                            width: parent.width; spacing: 6
+                            Repeater {
+                                model: keys
+                                delegate: Rectangle {
+                                    required property string modelData
+                                    width: (parent.width - parent.spacing * (parent.keys.length - 1)) / parent.keys.length
+                                    height: 48; radius: 12; color: "white"
+                                    Label { anchors.centerIn: parent; text: parent.modelData; font.pixelSize: 22 }
+                                    TapHandler { onTapped: root.assistantKey(parent.modelData) }
+                                }
+                            }
+                        }
+                    }
+                }
             }
             Label {
                 visible: root.page === "PC 연결"
@@ -1344,7 +1436,7 @@ Window {
                         id: nameInput
                         anchors.fill: parent; anchors.margins: 15
                         maximumLength: 32; font.pixelSize: 25; clip: true
-                        onActiveFocusChanged: if (activeFocus && !root.previewMode) root.hubCall("/assistant-keyboard")
+                        TapHandler { onTapped: if (!root.previewMode) root.hubCall("/assistant-keyboard") }
                         onAccepted: root.hubCall("/device-name", {name: text})
                     }
                 }

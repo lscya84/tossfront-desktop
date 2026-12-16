@@ -48,7 +48,7 @@ class VoiceCaptureTest(unittest.TestCase):
         from hub_ui import capture_until_silence
 
         quiet = b"\0\0" * 960
-        speech = b"\x00\x10" * 960
+        speech = b"\x96\x00" * 960
         source = BytesIO(quiet * 6 + speech * 25 + quiet * 100)
         result = capture_until_silence(source)
         self.assertEqual(len(result), 1920 * (6 + 25 + 33))
