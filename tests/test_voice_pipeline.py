@@ -75,3 +75,12 @@ class VoiceCaptureTest(unittest.TestCase):
         with self.assertRaises(VoiceCancelled):
             capture_until_silence(source, cancelled=flag)
         self.assertEqual(source.tell(), 0)
+
+    def test_microphone_meter_reflects_signal(self):
+        from io import BytesIO
+        from hub_ui import capture_until_silence
+
+        meter = {"level": 0}
+        loud = b"\0\x10" * 960
+        capture_until_silence(BytesIO(loud * 4), max_frames=4, meter=meter)
+        self.assertEqual(meter["level"], 100)

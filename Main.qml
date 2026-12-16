@@ -27,13 +27,22 @@ Window {
     property bool assistantBusy: false
     property bool assistantVoiceBusy: false
     property bool assistantAutoListen: false
+    property int assistantMicLevel: 0
+    property string assistantMicPhase: "idle"
+    Timer {
+        interval: 130; repeat: true; running: root.assistantMicArmed && root.assistantVoiceBusy
+        onTriggered: root.hubCall("/assistant-voice-level")
+    }
     property string assistantCaptureId: ""
     property int assistantCaptureSeq: 0
     readonly property bool assistantMicArmed: assistantAutoListen && page === "덩다리 GPT"
         && !assistantKeyboard && !saver && !previewMode
     onAssistantMicArmedChanged: {
         if (assistantMicArmed) assistantListenTimer.restart()
-        else if (assistantCaptureId) hubCall("/assistant-voice-stop", {capture_id: assistantCaptureId})
+        else {
+            assistantMicLevel = 0
+            if (assistantCaptureId) hubCall("/assistant-voice-stop", {capture_id: assistantCaptureId})
+        }
     }
     Timer {
         id: assistantListenTimer
@@ -228,11 +237,19 @@ Window {
                     root.hub = update
                 } else root.notify("방송 볼륨을 변경하지 못했어요")
                 root.hubCall("/state")
+            } else if (path === "/assistant-voice-level") {
+                if (req.status === 200 && root.assistantMicArmed && root.assistantVoiceBusy) {
+                    const state = JSON.parse(req.responseText)
+                    root.assistantMicPhase = state.phase
+                    root.assistantMicLevel = state.phase === "listening" ? state.level : 0
+                }
             } else if (path === "/assistant" || path === "/assistant-voice") {
                 root.assistantBusy = false
                 root.assistantVoiceBusy = false
                 if (path === "/assistant-voice") {
                     root.assistantCaptureId = ""
+                    root.assistantMicPhase = "idle"
+                    root.assistantMicLevel = 0
                     if ([204, 409, 422].includes(req.status)) return
                     if (req.status !== 200) root.assistantAutoListen = false
                 }
@@ -1256,7 +1273,15 @@ Window {
                 }
                 Label {
                     width: parent.width; horizontalAlignment: Text.AlignHCenter
-                    text: root.assistantVoiceBusy ? "듣는 중 · 답변 준비" : root.assistantBusy ? "생각하는 중…" : root.assistantMicArmed ? "듣기 준비" : "마이크 꺼짐"
+                    text: {
+                        if (!root.assistantMicArmed && root.assistantVoiceBusy) return "마이크 꺼짐"
+                        if (root.assistantVoiceBusy) {
+                            if (root.assistantMicPhase === "speaking") return "말하는 중"
+                            if (root.assistantMicPhase === "processing") return "답변 준비 중"
+                            return "듣는 중"
+                        }
+                        return root.assistantBusy ? "생각하는 중…" : root.assistantMicArmed ? "듣기 준비" : "마이크 꺼짐"
+                    }
                     color: "#1769d1"; font.bold: true; font.pixelSize: 29
                 }
                 Label {
@@ -1292,6 +1317,16 @@ Window {
                     anchors.horizontalCenter: parent.horizontalCenter
                     width: 68; height: 68; radius: 34
                     color: root.assistantMicArmed ? "#dceaff" : "white"
+                    Rectangle {
+                        anchors.centerIn: parent
+                        width: parent.width + 14 + root.assistantMicLevel * 0.75
+                        height: width; radius: width / 2
+                        visible: root.assistantMicArmed && root.assistantMicPhase === "listening"
+                        color: "transparent"; border.color: "#3182f6"; border.width: 3
+                        opacity: 0.14 + root.assistantMicLevel / 140
+                        Behavior on width { NumberAnimation { duration: 120 } }
+                        Behavior on opacity { NumberAnimation { duration: 120 } }
+                    }
                     StatusIcon {
                         anchors.centerIn: parent
                         kind: "microphone"; lit: root.assistantMicArmed

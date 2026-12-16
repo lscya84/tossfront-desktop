@@ -357,7 +357,7 @@ class VoiceCancelled(ValueError):
     pass
 
 
-def capture_until_silence(source, chunk_size=1920, max_frames=300, cancelled=None):
+def capture_until_silence(source, chunk_size=1920, max_frames=300, cancelled=None, meter=None):
     chunks = []
     voiced = False
     loud = quiet = 0
@@ -371,6 +371,9 @@ def capture_until_silence(source, chunk_size=1920, max_frames=300, cancelled=Non
         chunks.append(chunk)
         samples = array.array("h", chunk)
         rms = math.sqrt(sum(x * x for x in samples) / len(samples))
+        if meter is not None:
+            level = min(100, int(100 * math.sqrt(rms / 2500)))
+            meter["level"] = max(level, int(meter["level"] * 0.88))
         if rms >= max(120, noise * 1.7):
             loud += 1
             quiet = 0
@@ -391,7 +394,7 @@ def capture_until_silence(source, chunk_size=1920, max_frames=300, cancelled=Non
     return b"".join(chunks)
 
 
-def record_voice(device, cancelled=None):
+def record_voice(device, cancelled=None, meter=None):
     with subprocess.Popen(
         ["arecord", "-q", "-D", device, "-t", "raw", "-f", "S16_LE", "-c", "1",
          "-r", "48000", "-d", "6", "-B", "80000", "-F", "20000"],
@@ -400,7 +403,7 @@ def record_voice(device, cancelled=None):
         watchdog = threading.Timer(9, capture.kill)
         watchdog.start()
         try:
-            return capture_until_silence(capture.stdout, cancelled=cancelled)
+            return capture_until_silence(capture.stdout, cancelled=cancelled, meter=meter)
         finally:
             watchdog.cancel()
             if capture.poll() is None:
@@ -412,7 +415,7 @@ def record_voice(device, cancelled=None):
                 capture.wait()
 
 
-def ask_voice_assistant(conversation_id, cancelled):
+def ask_voice_assistant(conversation_id, cancelled, meter):
     import websocket
 
     directory = config_directory()
@@ -427,7 +430,9 @@ def ask_voice_assistant(conversation_id, cancelled):
     if capture_card and type(capture_gain) is int and 0 <= capture_gain <= 100:
         subprocess.run(["amixer", "-c", capture_card, "sset", "Mic", f"{capture_gain}%", "cap"],
                        timeout=3, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    pcm = record_voice(config["assist_capture_device"], cancelled)
+    meter["phase"] = "listening"
+    pcm = record_voice(config["assist_capture_device"], cancelled, meter)
+    meter.update(phase="processing", level=0)
     pcm = subprocess.run(
         ["ffmpeg", "-nostdin", "-v", "error", "-f", "s16le", "-ar", "48000", "-ac", "1",
          "-i", "pipe:0", "-ar", "16000", "-f", "s16le", "pipe:1"],
@@ -452,6 +457,7 @@ def ask_voice_assistant(conversation_id, cancelled):
                 audio = response.read(2_000_001)
             if not 0 < len(audio) <= 2_000_000:
                 raise ValueError("invalid TTS audio length")
+            meter["phase"] = "speaking"
             subprocess.run([str(Path.home() / ".local/bin/front2-announce")],
                            env={**os.environ, "SSH_ORIGINAL_COMMAND": "announce"},
                            input=audio, timeout=50, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -700,6 +706,9 @@ class Handler(BaseHTTPRequestHandler):
             return
         if self.path.startswith("/img/"):
             return self.image(self.path[5:])
+        if self.allowed() and self.path == "/assistant-voice-level":
+            active = next(iter(tuple(active_voice.values())), None)
+            return self.respond(200, dict(active[1]) if active else {"phase": "idle", "level": 0})
         if self.allowed() and self.path == "/health":
             try:
                 healthy = self.matching_version() and request({"op": "list"}, "paired").get("event") == "paired"
@@ -797,13 +806,15 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path == "/assistant-voice-stop":
                     stop = active_voice.get(key)
                     if stop is not None:
-                        stop.set()
+                        stop[0].set()
                     return self.respond(200, {})
                 if not voice_lock.acquire(blocking=False):
                     return self.respond(409, {})
-                cancelled = active_voice[key] = threading.Event()
+                cancelled = threading.Event()
+                meter = {"phase": "idle", "level": 0}
+                active_voice[key] = (cancelled, meter)
                 try:
-                    result = ask_voice_assistant(session, cancelled)
+                    result = ask_voice_assistant(session, cancelled, meter)
                 except VoiceCancelled:
                     return self.respond(204, {})
                 except NoVoiceDetected:
