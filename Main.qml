@@ -1267,7 +1267,7 @@ Window {
                 }
                 ListView {
                     id: assistantMessages
-                    width: parent.width; height: root.assistantKeyboard ? 360 : 625; clip: true; spacing: 14
+                    width: parent.width; height: root.assistantKeyboard ? 248 : 290; clip: true; spacing: 14
                     model: assistantHistory
                     delegate: Item {
                         required property bool mine
@@ -1303,6 +1303,7 @@ Window {
                         }
                     }
                 }
+                Item { width: parent.width; height: root.assistantKeyboard ? 100 : 323 }
                 Rectangle {
                     width: parent.width; height: 64; radius: 18; color: "white"
                     TextInput {
