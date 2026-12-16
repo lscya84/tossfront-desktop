@@ -363,8 +363,8 @@ class VoiceRecognitionFailed(ValueError):
 
 
 def capture_until_silence(source, chunk_size=1920, max_frames=300, cancelled=None, meter=None,
-                          wait_frames=1250):
-    pre_roll = deque(maxlen=12)
+                          wait_frames=1250, detector=None, frame_ms=20):
+    pre_roll = deque(maxlen=math.ceil(240 / frame_ms))
     calibration = []
     chunks = []
     loud = quiet = 0
@@ -380,8 +380,16 @@ def capture_until_silence(source, chunk_size=1920, max_frames=300, cancelled=Non
         if meter is not None:
             level = min(100, int(100 * math.sqrt(rms / 2500)))
             meter["level"] = max(level, int(meter["level"] * 0.88))
+        probability = detector(chunk) if detector is not None else None
         if not chunks:
             pre_roll.append(chunk)
+            if probability is not None:
+                loud = loud + 1 if probability >= 0.55 else 0
+                if loud >= 3:
+                    chunks.extend(pre_roll)
+                if not chunks and index + 1 >= wait_frames:
+                    break
+                continue
             if index < 8:  # Calibrate from the quietest half of the first 160 ms.
                 calibration.append(rms)
                 ranked = sorted(calibration)
@@ -398,15 +406,32 @@ def capture_until_silence(source, chunk_size=1920, max_frames=300, cancelled=Non
                 break
             continue
         chunks.append(chunk)
-        quiet = quiet + 1 if rms < max(85, noise * 1.45 + 15) else 0
-        if len(chunks) >= max_frames or quiet >= 33:
+        silent = probability < 0.35 if probability is not None else rms < max(85, noise * 1.45 + 15)
+        quiet = quiet + 1 if silent else 0
+        if len(chunks) >= max_frames or quiet >= math.ceil(660 / frame_ms):
             break
     if not chunks:
         raise NoVoiceDetected("no speech detected")
     return b"".join(chunks)
 
 
-def record_voice(device, cancelled=None, meter=None):
+def record_voice(device, cancelled=None, meter=None, vad="level"):
+    options = {}
+    if vad == "silero":
+        import audioop
+        from pysilero_vad import SileroVoiceActivityDetector
+
+        model = SileroVoiceActivityDetector()
+        resample_state = None
+
+        def speech_probability(raw):
+            nonlocal resample_state
+            pcm, resample_state = audioop.ratecv(raw, 2, 1, 48000, 16000, resample_state)
+            return model(pcm)
+
+        # Silero takes 512 mono samples at 16 kHz (32 ms).
+        options = dict(chunk_size=3072, max_frames=187, wait_frames=781,
+                       detector=speech_probability, frame_ms=32)
     with subprocess.Popen(
         ["arecord", "-q", "-D", device, "-t", "raw", "-f", "S16_LE", "-c", "1",
          "-r", "48000", "-d", "32", "-B", "80000", "-F", "20000"],
@@ -415,7 +440,7 @@ def record_voice(device, cancelled=None, meter=None):
         watchdog = threading.Timer(34, capture.kill)
         watchdog.start()
         try:
-            return capture_until_silence(capture.stdout, cancelled=cancelled, meter=meter)
+            return capture_until_silence(capture.stdout, cancelled=cancelled, meter=meter, **options)
         finally:
             watchdog.cancel()
             if capture.poll() is None:
@@ -443,7 +468,7 @@ def ask_voice_assistant(conversation_id, cancelled, meter):
         subprocess.run(["amixer", "-c", capture_card, "sset", "Mic", f"{capture_gain}%", "cap"],
                        timeout=3, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     meter["phase"] = "listening"
-    pcm = record_voice(config["assist_capture_device"], cancelled, meter)
+    pcm = record_voice(config["assist_capture_device"], cancelled, meter, config.get("assist_vad", "level"))
     meter.update(phase="processing", level=0)
     pcm = subprocess.run(
         ["ffmpeg", "-nostdin", "-v", "error", "-f", "s16le", "-ar", "48000", "-ac", "1",

@@ -110,3 +110,18 @@ class VoiceRecognitionFailureTest(unittest.TestCase):
             capture_until_silence(BytesIO(noise * 30), wait_frames=30)
         result = capture_until_silence(BytesIO(noise * 350 + speech * 20 + noise * 60))
         self.assertLess(len(result) // 1920, 70)
+
+
+class SileroEndpointTest(unittest.TestCase):
+    def test_endpoint_depends_on_speech_probability_not_volume(self):
+        from io import BytesIO
+        from hub_ui import capture_until_silence, NoVoiceDetected
+
+        loud_noise = b"\0\x40" * 1536
+        with self.assertRaises(NoVoiceDetected):
+            capture_until_silence(BytesIO(loud_noise * 40), chunk_size=3072,
+                                  wait_frames=20, detector=lambda _: 0.02, frame_ms=32)
+        samples = iter([0.02] * 8 + [0.9] * 5 + [0.02] * 30)
+        out = capture_until_silence(BytesIO(loud_noise * 43), chunk_size=3072,
+                                    detector=lambda _: next(samples), frame_ms=32)
+        self.assertEqual(len(out) // 3072, 8 + 2 + 21)
