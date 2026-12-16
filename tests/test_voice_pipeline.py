@@ -40,3 +40,26 @@ class VoicePipelineTest(unittest.TestCase):
             run_voice_pipeline(transport, "https://ha.example", "fixture", {}, b"\0\0")
         ws.send_binary.assert_not_called()
         ws.close.assert_called_once()
+
+
+class VoiceCaptureTest(unittest.TestCase):
+    def test_short_question_stops_soon_after_speech(self):
+        from io import BytesIO
+        from hub_ui import capture_until_silence
+
+        quiet = b"\0\0" * 960
+        speech = b"\x00\x10" * 960
+        source = BytesIO(quiet * 6 + speech * 25 + quiet * 100)
+        result = capture_until_silence(source)
+        self.assertEqual(len(result), 1920 * (6 + 25 + 33))
+
+    def test_no_speech_and_six_second_cap(self):
+        from io import BytesIO
+        from hub_ui import capture_until_silence, NoVoiceDetected
+
+        quiet = BytesIO(b"\0\0" * 960 * 300)
+        with self.assertRaises(NoVoiceDetected):
+            capture_until_silence(quiet)
+        self.assertEqual(quiet.tell(), 150 * 1920)
+        speech = BytesIO(b"\0\x10" * 960 * 310)
+        self.assertEqual(len(capture_until_silence(speech)), 300 * 1920)

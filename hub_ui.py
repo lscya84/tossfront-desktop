@@ -1,4 +1,5 @@
 """Loopback-only UI adapter for the new hub's local control socket."""
+import array
 import base64
 import json
 import math
@@ -348,6 +349,63 @@ def ask_home_assistant(message, conversation_id):
     return {"answer": answer, "conversation_id": result.get("conversation_id"), "speech_queued": speech_queued}
 
 
+class NoVoiceDetected(ValueError):
+    pass
+
+
+def capture_until_silence(source, chunk_size=1920, max_frames=300):
+    chunks = []
+    voiced = False
+    loud = quiet = 0
+    noise = 100.0
+    for _ in range(max_frames):
+        chunk = source.read(chunk_size)
+        if len(chunk) != chunk_size:
+            break
+        chunks.append(chunk)
+        samples = array.array("h", chunk)
+        rms = math.sqrt(sum(x * x for x in samples) / len(samples))
+        if rms >= max(250, noise * 2.5):
+            loud += 1
+            quiet = 0
+            if loud >= 3:
+                voiced = True
+        else:
+            loud = 0
+            if voiced:
+                quiet += 1
+                if quiet >= 33:  # 660 ms after the last audible frame
+                    break
+            else:
+                noise = noise * 0.95 + rms * 0.05
+        if not voiced and len(chunks) >= 150:  # No speech for three seconds.
+            break
+    if not voiced:
+        raise NoVoiceDetected("no speech detected")
+    return b"".join(chunks)
+
+
+def record_voice(device):
+    with subprocess.Popen(
+        ["arecord", "-q", "-D", device, "-t", "raw", "-f", "S16_LE", "-c", "1",
+         "-r", "48000", "-d", "6", "-B", "80000", "-F", "20000"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
+    ) as capture:
+        watchdog = threading.Timer(9, capture.kill)
+        watchdog.start()
+        try:
+            return capture_until_silence(capture.stdout)
+        finally:
+            watchdog.cancel()
+            if capture.poll() is None:
+                capture.terminate()
+            try:
+                capture.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                capture.kill()
+                capture.wait()
+
+
 def ask_voice_assistant(conversation_id):
     import websocket
 
@@ -358,9 +416,7 @@ def ask_voice_assistant(conversation_id):
     if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
         raise ValueError("HTTPS Home Assistant origin required")
     token = (directory / "ha-token").read_text().strip()
-    pcm = subprocess.check_output(
-        ["arecord", "-q", "-D", config["assist_capture_device"], "-t", "raw",
-         "-f", "S16_LE", "-c", "1", "-r", "48000", "-d", "6"], timeout=9, stderr=subprocess.DEVNULL)
+    pcm = record_voice(config["assist_capture_device"])
     pcm = subprocess.run(
         ["ffmpeg", "-nostdin", "-v", "error", "-f", "s16le", "-ar", "48000", "-ac", "1",
          "-i", "pipe:0", "-ar", "16000", "-f", "s16le", "pipe:1"],
@@ -725,6 +781,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(409, {})
                 try:
                     result = ask_voice_assistant(session)
+                except NoVoiceDetected:
+                    return self.respond(422, {"error": "말소리가 들리지 않았어요. 마이크 가까이에서 다시 말해 주세요."})
                 except (OSError, ValueError, KeyError, TypeError, ImportError, subprocess.SubprocessError):
                     return self.respond(502, {"error": "마이크 또는 음성 비서 연결을 확인해 주세요."})
                 finally:

@@ -172,7 +172,8 @@ Window {
                 root.assistantVoiceBusy = false
                 const reply = req.status === 200 ? JSON.parse(req.responseText) : null
                 if (reply && reply.question) assistantHistory.append({mine: true, message: reply.question})
-                assistantHistory.append({mine: false, message: reply ? reply.answer : "덩다리 GPT에 연결하지 못했어요."})
+                const failure = req.status === 422 && path === "/assistant-voice" ? JSON.parse(req.responseText).error : "덩다리 GPT에 연결하지 못했어요."
+                assistantHistory.append({mine: false, message: reply ? reply.answer : failure})
                 assistantMessages.positionViewAtEnd()
                 if (reply && !reply.speech_queued) root.notify("답변은 받았지만 음성 재생을 요청하지 못했어요")
                 if (reply && reply.conversation_id) root.assistantSession = reply.conversation_id
