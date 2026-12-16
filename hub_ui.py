@@ -348,6 +348,96 @@ def ask_home_assistant(message, conversation_id):
     return {"answer": answer, "conversation_id": result.get("conversation_id"), "speech_queued": speech_queued}
 
 
+def ask_voice_assistant(conversation_id):
+    import websocket
+
+    directory = config_directory()
+    config = json.loads((directory / "ha.json").read_text())
+    origin = config["url"].rstrip("/")
+    parsed = urllib.parse.urlsplit(origin)
+    if parsed.scheme != "https" or not parsed.hostname or parsed.username or parsed.password or parsed.path or parsed.query or parsed.fragment:
+        raise ValueError("HTTPS Home Assistant origin required")
+    token = (directory / "ha-token").read_text().strip()
+    pcm = subprocess.check_output(
+        ["arecord", "-q", "-D", config["assist_capture_device"], "-t", "raw",
+         "-f", "S16_LE", "-c", "1", "-r", "48000", "-d", "6"], timeout=9, stderr=subprocess.DEVNULL)
+    pcm = subprocess.run(
+        ["ffmpeg", "-nostdin", "-v", "error", "-f", "s16le", "-ar", "48000", "-ac", "1",
+         "-i", "pipe:0", "-ar", "16000", "-f", "s16le", "pipe:1"],
+        input=pcm, capture_output=True, timeout=5, check=True).stdout
+    request = {"id": 1, "type": "assist_pipeline/run", "pipeline": config["assist_pipeline"],
+               "start_stage": "stt", "end_stage": "tts", "input": {"sample_rate": 16000}, "timeout": 75}
+    if conversation_id:
+        request["conversation_id"] = conversation_id
+    try:
+        result = run_voice_pipeline(websocket, origin, token, request, pcm)
+    except websocket.WebSocketException as exc:
+        raise ValueError("HA voice connection failed") from exc
+    audio_path = result.pop("audio_path", None)
+    result["speech_queued"] = False
+    if audio_path and re.fullmatch(r"/api/tts_proxy/[A-Za-z0-9_.-]+", audio_path):
+        try:
+            with urllib.request.build_opener(NoRedirect).open(origin + audio_path, timeout=12) as response:
+                audio = response.read(2_000_001)
+            if not 0 < len(audio) <= 2_000_000:
+                raise ValueError("invalid TTS audio length")
+            subprocess.run([str(Path.home() / ".local/bin/front2-announce")],
+                           env={**os.environ, "SSH_ORIGINAL_COMMAND": "announce"},
+                           input=audio, timeout=50, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            result["speech_queued"] = True
+        except (OSError, ValueError, subprocess.SubprocessError):
+            pass  # Keep the on-screen reply if speaker playback is unavailable.
+    return result
+
+
+def run_voice_pipeline(websocket, origin, token, request, pcm):
+    ws = websocket.create_connection("wss://" + urllib.parse.urlsplit(origin).netloc + "/api/websocket",
+                                     timeout=80, redirect_limit=0)
+    try:
+        def receive():
+            return json.loads(ws.recv())
+
+        if receive()["type"] != "auth_required":
+            raise ValueError("unexpected HA greeting")
+        ws.send(json.dumps({"type": "auth", "access_token": token}))
+        if receive()["type"] != "auth_ok":
+            raise ValueError("HA authentication failed")
+        ws.send(json.dumps(request))
+        result = {}
+        while True:
+            msg = receive()
+            if msg.get("type") == "result" and not msg.get("success"):
+                raise ValueError("HA did not start Assist")
+            if msg.get("type") != "event":
+                continue
+            event = msg["event"]
+            kind = event["type"]
+            data = event.get("data") or {}
+            if kind == "run-start":
+                handler = bytes([data["runner_data"]["stt_binary_handler_id"]])
+                for offset in range(0, len(pcm), 3200):
+                    ws.send_binary(handler + pcm[offset:offset + 3200])
+                ws.send_binary(handler)
+            elif kind == "stt-end":
+                result["question"] = data["stt_output"]["text"]
+            elif kind == "intent-end":
+                output = data["intent_output"]
+                result["answer"] = output["response"]["speech"]["plain"]["speech"]
+                result["conversation_id"] = output.get("conversation_id")
+            elif kind == "tts-end":
+                result["audio_path"] = data["tts_output"]["url"]
+            elif kind == "error":
+                raise ValueError("HA Assist failed")
+            elif kind == "run-end":
+                if not result.get("answer"):
+                    raise ValueError("HA returned no answer")
+                return result
+    finally:
+        ws.close()
+
+
+
+voice_lock = threading.Lock()
 
 BACKLIGHT = Path("/sys/class/backlight/backlight")
 auto_lock = threading.Lock()
@@ -591,7 +681,7 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(503,{})
 
     def do_POST(self):
-        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/update-install","/press","/power","/auto-brightness","/move-key","/assistant","/assistant-keyboard","/broadcast-volume","/device-name"):
+        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/update-install","/press","/power","/auto-brightness","/move-key","/assistant","/assistant-voice","/assistant-keyboard","/broadcast-volume","/device-name"):
             return self.respond(403,{})
         try:
             if not self.matching_version():
@@ -623,6 +713,23 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/assistant-keyboard":
                 subprocess.Popen(["onboard"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return self.respond(202, {})
+            if self.path == "/assistant-voice":
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 1 <= size <= 512:
+                    return self.respond(400, {})
+                payload = json.loads(self.rfile.read(size))
+                session = payload.get("conversation_id", "") if isinstance(payload, dict) else None
+                if not isinstance(session, str) or len(session) > 128:
+                    return self.respond(400, {})
+                if not voice_lock.acquire(blocking=False):
+                    return self.respond(409, {})
+                try:
+                    result = ask_voice_assistant(session)
+                except (OSError, ValueError, KeyError, TypeError, ImportError, subprocess.SubprocessError):
+                    return self.respond(502, {"error": "마이크 또는 음성 비서 연결을 확인해 주세요."})
+                finally:
+                    voice_lock.release()
+                return self.respond(200, result)
             if self.path == "/assistant":
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 1 <= size <= 8192:

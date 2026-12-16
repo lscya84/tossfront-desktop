@@ -25,6 +25,7 @@ Window {
         hubCall("/broadcast-volume", {level: Math.max(0, Math.min(100, broadcastVolume + delta))})
     }
     property bool assistantBusy: false
+    property bool assistantVoiceBusy: false
     ListModel { id: assistantHistory }
     property string assistantSession: ""
     function askAssistant() {
@@ -166,9 +167,11 @@ Window {
                     root.hub = update
                 } else root.notify("방송 볼륨을 변경하지 못했어요")
                 root.hubCall("/state")
-            } else if (path === "/assistant") {
+            } else if (path === "/assistant" || path === "/assistant-voice") {
                 root.assistantBusy = false
+                root.assistantVoiceBusy = false
                 const reply = req.status === 200 ? JSON.parse(req.responseText) : null
+                if (reply && reply.question) assistantHistory.append({mine: true, message: reply.question})
                 assistantHistory.append({mine: false, message: reply ? reply.answer : "덩다리 GPT에 연결하지 못했어요."})
                 assistantMessages.positionViewAtEnd()
                 if (reply && !reply.speech_queued) root.notify("답변은 받았지만 음성 재생을 요청하지 못했어요")
@@ -1211,6 +1214,15 @@ Window {
                     }
                 }
                 RowButton { label: "키보드"; onActivated: { assistantInput.forceActiveFocus(); if (assistantInput.activeFocus) root.hubCall("/assistant-keyboard") } }
+                RowButton {
+                    label: root.assistantVoiceBusy ? "듣는 중 · 답변 준비 중" : "말하기"
+                    enabled: !root.assistantBusy && !root.previewMode
+                    onActivated: {
+                        root.assistantBusy = true
+                        root.assistantVoiceBusy = true
+                        root.hubCall("/assistant-voice", {conversation_id: root.assistantSession})
+                    }
+                }
                 RowButton { label: "보내기"; enabled: !root.assistantBusy; onActivated: root.askAssistant() }
             }
             Label {
