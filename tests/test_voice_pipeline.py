@@ -125,3 +125,18 @@ class SileroEndpointTest(unittest.TestCase):
         out = capture_until_silence(BytesIO(loud_noise * 43), chunk_size=3072,
                                     detector=lambda _: next(samples), frame_ms=32)
         self.assertEqual(len(out) // 3072, 8 + 2 + 21)
+
+
+class NoTranscriptTest(unittest.TestCase):
+    def test_empty_whisper_transcript_is_not_provider_failure(self):
+        from hub_ui import NoVoiceDetected
+        ws = Mock()
+        ws.recv.side_effect = map(json.dumps, [
+            {"type": "auth_required"}, {"type": "auth_ok"},
+            {"type": "event", "event": {"type": "error", "data": {"code": "stt-no-text-recognized"}}},
+        ])
+        transport = Mock()
+        transport.create_connection.return_value = ws
+        with self.assertRaises(NoVoiceDetected):
+            run_voice_pipeline(transport, "https://ha.example", "fixture", {}, b"\0\0")
+        ws.close.assert_called_once()
