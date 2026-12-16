@@ -49,9 +49,9 @@ class VoiceCaptureTest(unittest.TestCase):
 
         quiet = b"\0\0" * 960
         speech = b"\x96\x00" * 960
-        source = BytesIO(quiet * 6 + speech * 25 + quiet * 100)
+        source = BytesIO(quiet * 12 + speech * 25 + quiet * 100)
         result = capture_until_silence(source)
-        self.assertEqual(len(result), 1920 * (6 + 25 + 33))
+        self.assertEqual(len(result), 1920 * (7 + 25 + 33))
 
     def test_no_speech_and_six_second_cap(self):
         from io import BytesIO
@@ -59,9 +59,9 @@ class VoiceCaptureTest(unittest.TestCase):
 
         quiet = BytesIO(b"\0\0" * 960 * 300)
         with self.assertRaises(NoVoiceDetected):
-            capture_until_silence(quiet)
+            capture_until_silence(quiet, wait_frames=150)
         self.assertEqual(quiet.tell(), 150 * 1920)
-        speech = BytesIO(b"\0\x10" * 960 * 310)
+        speech = BytesIO(b"\0\0" * 960 * 100 + b"\0\x10" * 960 * 310)
         self.assertEqual(len(capture_until_silence(speech)), 300 * 1920)
 
     def test_cancelled_capture_never_reads_audio(self):
@@ -82,7 +82,7 @@ class VoiceCaptureTest(unittest.TestCase):
 
         meter = {"level": 0}
         loud = b"\0\x10" * 960
-        capture_until_silence(BytesIO(loud * 4), max_frames=4, meter=meter)
+        capture_until_silence(BytesIO(b"\0\0" * 960 * 8 + loud * 8), max_frames=13, meter=meter)
         self.assertEqual(meter["level"], 100)
 
 
@@ -99,3 +99,14 @@ class VoiceRecognitionFailureTest(unittest.TestCase):
         with self.assertRaises(VoiceRecognitionFailed):
             run_voice_pipeline(transport, "https://ha.example", "fixture", {}, b"\0\0")
         ws.close.assert_called_once()
+
+    def test_background_noise_stays_local_and_late_speech_is_captured(self):
+        from io import BytesIO
+        from hub_ui import NoVoiceDetected, capture_until_silence
+
+        noise = b"\xfa\0" * 960
+        speech = b"\0\x08" * 960
+        with self.assertRaises(NoVoiceDetected):
+            capture_until_silence(BytesIO(noise * 30), wait_frames=30)
+        result = capture_until_silence(BytesIO(noise * 350 + speech * 20 + noise * 60))
+        self.assertLess(len(result) // 1920, 70)

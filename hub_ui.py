@@ -1,5 +1,6 @@
 """Loopback-only UI adapter for the new hub's local control socket."""
 import array
+from collections import deque
 import base64
 import json
 import math
@@ -361,39 +362,46 @@ class VoiceRecognitionFailed(ValueError):
     pass
 
 
-def capture_until_silence(source, chunk_size=1920, max_frames=300, cancelled=None, meter=None):
+def capture_until_silence(source, chunk_size=1920, max_frames=300, cancelled=None, meter=None,
+                          wait_frames=1250):
+    pre_roll = deque(maxlen=12)
+    calibration = []
     chunks = []
-    voiced = False
     loud = quiet = 0
     noise = 60.0
-    for _ in range(max_frames):
+    for index in range(wait_frames + max_frames):
         if cancelled is not None and cancelled.is_set():
             raise VoiceCancelled()
         chunk = source.read(chunk_size)
         if len(chunk) != chunk_size:
             break
-        chunks.append(chunk)
         samples = array.array("h", chunk)
         rms = math.sqrt(sum(x * x for x in samples) / len(samples))
         if meter is not None:
             level = min(100, int(100 * math.sqrt(rms / 2500)))
             meter["level"] = max(level, int(meter["level"] * 0.88))
-        if rms >= max(120, noise * 1.7):
-            loud += 1
-            quiet = 0
-            if loud >= 3:
-                voiced = True
-        else:
-            loud = 0
-            if voiced:
-                quiet += 1
-                if quiet >= 33:  # 660 ms after the last audible frame
-                    break
+        if not chunks:
+            pre_roll.append(chunk)
+            if index < 8:  # Calibrate from the quietest half of the first 160 ms.
+                calibration.append(rms)
+                ranked = sorted(calibration)
+                noise = max(35, ranked[(len(ranked) - 1) // 2])
             else:
-                noise = noise * 0.95 + rms * 0.05
-        if not voiced and len(chunks) >= 150:  # No speech for three seconds.
+                if rms >= max(120, noise * 1.9 + 25):
+                    loud += 1
+                    if loud >= 5:
+                        chunks.extend(pre_roll)
+                else:
+                    loud = 0
+                    noise = noise * 0.92 + rms * 0.08
+            if not chunks and index + 1 >= wait_frames:
+                break
+            continue
+        chunks.append(chunk)
+        quiet = quiet + 1 if rms < max(85, noise * 1.45 + 15) else 0
+        if len(chunks) >= max_frames or quiet >= 33:
             break
-    if not voiced:
+    if not chunks:
         raise NoVoiceDetected("no speech detected")
     return b"".join(chunks)
 
@@ -401,10 +409,10 @@ def capture_until_silence(source, chunk_size=1920, max_frames=300, cancelled=Non
 def record_voice(device, cancelled=None, meter=None):
     with subprocess.Popen(
         ["arecord", "-q", "-D", device, "-t", "raw", "-f", "S16_LE", "-c", "1",
-         "-r", "48000", "-d", "6", "-B", "80000", "-F", "20000"],
+         "-r", "48000", "-d", "32", "-B", "80000", "-F", "20000"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
     ) as capture:
-        watchdog = threading.Timer(9, capture.kill)
+        watchdog = threading.Timer(34, capture.kill)
         watchdog.start()
         try:
             return capture_until_silence(capture.stdout, cancelled=cancelled, meter=meter)

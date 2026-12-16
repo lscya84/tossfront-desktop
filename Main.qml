@@ -35,6 +35,7 @@ Window {
     }
     property string assistantCaptureId: ""
     property int assistantCaptureSeq: 0
+    property double assistantVoiceResumeAt: 0
     readonly property bool assistantMicArmed: assistantAutoListen && page === "덩다리 GPT"
         && !assistantKeyboard && !saver && !previewMode
     onAssistantMicArmedChanged: {
@@ -50,7 +51,7 @@ Window {
         onTriggered: root.startAssistantVoice()
     }
     function startAssistantVoice() {
-        if (!assistantMicArmed || !hubReady || assistantBusy) return
+        if (!assistantMicArmed || !hubReady || assistantBusy || Date.now() < assistantVoiceResumeAt) return
         assistantCaptureId = String(Date.now()) + "-" + (++assistantCaptureSeq)
         assistantBusy = true
         assistantVoiceBusy = true
@@ -251,7 +252,8 @@ Window {
                     root.assistantMicPhase = "idle"
                     root.assistantMicLevel = 0
                     if ([204, 409, 422].includes(req.status)) return
-                    if (req.status !== 200) root.assistantAutoListen = false
+                    if (req.status === 200) root.assistantVoiceResumeAt = Date.now() + 700
+                    else root.assistantAutoListen = false
                 }
                 const reply = req.status === 200 ? JSON.parse(req.responseText) : null
                 if (reply && reply.question) assistantHistory.append({mine: true, message: reply.question})
