@@ -251,7 +251,8 @@ Window {
                     root.assistantCaptureId = ""
                     root.assistantMicPhase = "idle"
                     root.assistantMicLevel = 0
-                    if ([204, 409, 422].includes(req.status)) return
+                    if (req.status === 422) { root.assistantAutoListen = false; return }
+                    if ([204, 409].includes(req.status)) return
                     if (req.status === 200) root.assistantVoiceResumeAt = Date.now() + 700
                     else root.assistantAutoListen = false
                 }
@@ -1285,7 +1286,7 @@ Window {
                             if (root.assistantMicPhase === "processing") return "답변 준비 중"
                             return "듣는 중"
                         }
-                        return root.assistantBusy ? "생각하는 중…" : root.assistantMicArmed ? "듣기 준비" : "마이크 꺼짐"
+                        return root.assistantBusy ? "생각하는 중…" : root.assistantMicArmed ? "듣기 준비" : "대기 중"
                     }
                     color: "#1769d1"; font.bold: true; font.pixelSize: 29
                 }

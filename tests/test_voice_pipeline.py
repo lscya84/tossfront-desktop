@@ -108,7 +108,7 @@ class VoiceRecognitionFailureTest(unittest.TestCase):
         speech = b"\0\x08" * 960
         with self.assertRaises(NoVoiceDetected):
             capture_until_silence(BytesIO(noise * 30), wait_frames=30)
-        result = capture_until_silence(BytesIO(noise * 350 + speech * 20 + noise * 60))
+        result = capture_until_silence(BytesIO(noise * 220 + speech * 20 + noise * 60))
         self.assertLess(len(result) // 1920, 70)
 
 

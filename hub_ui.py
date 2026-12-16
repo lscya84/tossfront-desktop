@@ -363,7 +363,7 @@ class VoiceRecognitionFailed(ValueError):
 
 
 def capture_until_silence(source, chunk_size=1920, max_frames=300, cancelled=None, meter=None,
-                          wait_frames=1250, detector=None, frame_ms=20):
+                          wait_frames=250, detector=None, frame_ms=20):
     pre_roll = deque(maxlen=math.ceil(240 / frame_ms))
     calibration = []
     chunks = []
@@ -430,14 +430,14 @@ def record_voice(device, cancelled=None, meter=None, vad="level"):
             return model(pcm)
 
         # Silero takes 512 mono samples at 16 kHz (32 ms).
-        options = dict(chunk_size=3072, max_frames=187, wait_frames=781,
+        options = dict(chunk_size=3072, max_frames=187, wait_frames=156,
                        detector=speech_probability, frame_ms=32)
     with subprocess.Popen(
         ["arecord", "-q", "-D", device, "-t", "raw", "-f", "S16_LE", "-c", "1",
-         "-r", "48000", "-d", "32", "-B", "80000", "-F", "20000"],
+         "-r", "48000", "-d", "12", "-B", "80000", "-F", "20000"],
         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
     ) as capture:
-        watchdog = threading.Timer(34, capture.kill)
+        watchdog = threading.Timer(14, capture.kill)
         watchdog.start()
         try:
             return capture_until_silence(capture.stdout, cancelled=cancelled, meter=meter, **options)
