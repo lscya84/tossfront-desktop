@@ -255,7 +255,10 @@ Window {
                 }
                 const reply = req.status === 200 ? JSON.parse(req.responseText) : null
                 if (reply && reply.question) assistantHistory.append({mine: true, message: reply.question})
-                const failure = req.status === 422 && path === "/assistant-voice" ? JSON.parse(req.responseText).error : "덩다리 GPT에 연결하지 못했어요."
+                let failure = "덩다리 GPT에 연결하지 못했어요."
+                if (path === "/assistant-voice" && req.status === 502) {
+                    try { failure = JSON.parse(req.responseText).error || failure } catch (error) {}
+                }
                 assistantHistory.append({mine: false, message: reply ? reply.answer : failure})
                 assistantMessages.positionViewAtEnd()
                 if (reply && !reply.speech_queued) root.notify("답변은 받았지만 음성 재생을 요청하지 못했어요")

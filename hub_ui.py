@@ -357,6 +357,10 @@ class VoiceCancelled(ValueError):
     pass
 
 
+class VoiceRecognitionFailed(ValueError):
+    pass
+
+
 def capture_until_silence(source, chunk_size=1920, max_frames=300, cancelled=None, meter=None):
     chunks = []
     voiced = False
@@ -504,8 +508,12 @@ def run_voice_pipeline(websocket, origin, token, request, pcm):
             elif kind == "tts-end":
                 result["audio_path"] = data["tts_output"]["url"]
             elif kind == "error":
+                if str(data.get("code", "")).startswith("stt-"):
+                    raise VoiceRecognitionFailed()
                 raise ValueError("HA Assist failed")
             elif kind == "run-end":
+                if not result.get("question"):
+                    raise NoVoiceDetected()
                 if not result.get("answer"):
                     raise ValueError("HA returned no answer")
                 return result
@@ -819,6 +827,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.respond(204, {})
                 except NoVoiceDetected:
                     return self.respond(422, {"error": "말소리가 들리지 않았어요. 마이크 가까이에서 다시 말해 주세요."})
+                except VoiceRecognitionFailed:
+                    return self.respond(502, {"error": "Gemini가 말을 글로 바꾸지 못했어요. 중앙 마이크를 눌러 다시 말해 주세요."})
                 except (OSError, ValueError, KeyError, TypeError, ImportError, subprocess.SubprocessError):
                     return self.respond(502, {"error": "마이크 또는 음성 비서 연결을 확인해 주세요."})
                 finally:

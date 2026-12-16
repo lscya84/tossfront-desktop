@@ -84,3 +84,18 @@ class VoiceCaptureTest(unittest.TestCase):
         loud = b"\0\x10" * 960
         capture_until_silence(BytesIO(loud * 4), max_frames=4, meter=meter)
         self.assertEqual(meter["level"], 100)
+
+
+class VoiceRecognitionFailureTest(unittest.TestCase):
+    def test_stt_error_is_distinct_from_transport_failure(self):
+        from hub_ui import VoiceRecognitionFailed
+        ws = Mock()
+        ws.recv.side_effect = map(json.dumps, [
+            {"type": "auth_required"}, {"type": "auth_ok"}, {"type": "result", "success": True},
+            {"type": "event", "event": {"type": "error", "data": {"code": "stt-stream-failed"}}},
+        ])
+        transport = Mock()
+        transport.create_connection.return_value = ws
+        with self.assertRaises(VoiceRecognitionFailed):
+            run_voice_pipeline(transport, "https://ha.example", "fixture", {}, b"\0\0")
+        ws.close.assert_called_once()
