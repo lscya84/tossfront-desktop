@@ -63,3 +63,15 @@ class VoiceCaptureTest(unittest.TestCase):
         self.assertEqual(quiet.tell(), 150 * 1920)
         speech = BytesIO(b"\0\x10" * 960 * 310)
         self.assertEqual(len(capture_until_silence(speech)), 300 * 1920)
+
+    def test_cancelled_capture_never_reads_audio(self):
+        from io import BytesIO
+        from threading import Event
+        from hub_ui import capture_until_silence, VoiceCancelled
+
+        source = BytesIO(b"\xff\x10" * 960)
+        flag = Event()
+        flag.set()
+        with self.assertRaises(VoiceCancelled):
+            capture_until_silence(source, cancelled=flag)
+        self.assertEqual(source.tell(), 0)

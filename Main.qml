@@ -26,6 +26,28 @@ Window {
     }
     property bool assistantBusy: false
     property bool assistantVoiceBusy: false
+    property bool assistantAutoListen: false
+    property string assistantCaptureId: ""
+    property int assistantCaptureSeq: 0
+    readonly property bool assistantMicArmed: assistantAutoListen && page === "덩다리 GPT"
+        && !assistantKeyboard && !saver && !previewMode
+    onAssistantMicArmedChanged: {
+        if (assistantMicArmed) assistantListenTimer.restart()
+        else if (assistantCaptureId) hubCall("/assistant-voice-stop", {capture_id: assistantCaptureId})
+    }
+    Timer {
+        id: assistantListenTimer
+        interval: 450; repeat: true; running: root.assistantMicArmed
+        onTriggered: root.startAssistantVoice()
+    }
+    function startAssistantVoice() {
+        if (!assistantMicArmed || !hubReady || assistantBusy) return
+        assistantCaptureId = String(Date.now()) + "-" + (++assistantCaptureSeq)
+        assistantBusy = true
+        assistantVoiceBusy = true
+        hubCall("/assistant-voice", {capture_id: assistantCaptureId, conversation_id: assistantSession})
+    }
+
     ListModel { id: assistantHistory }
     property string assistantSession: ""
     property bool assistantKeyboard: false
@@ -209,6 +231,11 @@ Window {
             } else if (path === "/assistant" || path === "/assistant-voice") {
                 root.assistantBusy = false
                 root.assistantVoiceBusy = false
+                if (path === "/assistant-voice") {
+                    root.assistantCaptureId = ""
+                    if ([204, 409, 422].includes(req.status)) return
+                    if (req.status !== 200) root.assistantAutoListen = false
+                }
                 const reply = req.status === 200 ? JSON.parse(req.responseText) : null
                 if (reply && reply.question) assistantHistory.append({mine: true, message: reply.question})
                 const failure = req.status === 422 && path === "/assistant-voice" ? JSON.parse(req.responseText).error : "덩다리 GPT에 연결하지 못했어요."
@@ -422,6 +449,10 @@ Window {
 
     function navigate(target) {
         if (page === "PC 연결" && target !== page && pairing) { hubCall("/close"); pairUntil = 0 }
+        if (page !== target) {
+            assistantKeyboard = false
+            assistantAutoListen = target === "덩다리 GPT"
+        }
         page = target
         if (target === "설정" && hubReady) hubCall("/update-check")
     }
@@ -1225,7 +1256,7 @@ Window {
                 }
                 Label {
                     width: parent.width; horizontalAlignment: Text.AlignHCenter
-                    text: root.assistantBusy ? "생각하는 중…" : "대기 중"
+                    text: root.assistantVoiceBusy ? "듣는 중 · 답변 준비" : root.assistantBusy ? "생각하는 중…" : root.assistantMicArmed ? "듣기 준비" : "마이크 꺼짐"
                     color: "#1769d1"; font.bold: true; font.pixelSize: 29
                 }
                 Label {
@@ -1236,7 +1267,7 @@ Window {
                 }
                 ListView {
                     id: assistantMessages
-                    width: parent.width; height: root.assistantKeyboard ? 440 : 705; clip: true; spacing: 14
+                    width: parent.width; height: root.assistantKeyboard ? 360 : 625; clip: true; spacing: 14
                     model: assistantHistory
                     delegate: Item {
                         required property bool mine
@@ -1258,6 +1289,21 @@ Window {
                     }
                 }
                 Rectangle {
+                    anchors.horizontalCenter: parent.horizontalCenter
+                    width: 68; height: 68; radius: 34
+                    color: root.assistantMicArmed ? "#dceaff" : "white"
+                    StatusIcon {
+                        anchors.centerIn: parent
+                        kind: "microphone"; lit: root.assistantMicArmed
+                        description: root.assistantMicArmed ? "자동 듣기 끄기" : "자동 듣기 켜기"
+                        onActivated: {
+                            const wasArmed = root.assistantMicArmed
+                            root.assistantKeyboard = false
+                            root.assistantAutoListen = !wasArmed
+                        }
+                    }
+                }
+                Rectangle {
                     width: parent.width; height: 64; radius: 18; color: "white"
                     TextInput {
                         id: assistantInput
@@ -1270,22 +1316,11 @@ Window {
                 Row {
                     width: parent.width; spacing: 8
                     RowButton {
-                        width: (parent.width - 2 * parent.spacing) / 3; height: 56
+                        width: (parent.width - parent.spacing) / 2; height: 56
                         label: root.assistantKeyboard ? "키보드 숨기기" : "키보드"; onActivated: root.assistantKeyboard = !root.assistantKeyboard
                     }
                     RowButton {
-                        width: (parent.width - 2 * parent.spacing) / 3; height: 56
-                        label: root.assistantVoiceBusy ? "듣는 중" : "말하기"
-                        enabled: !root.assistantBusy && !root.previewMode
-                        onActivated: {
-                            root.assistantKeyboard = false
-                            root.assistantBusy = true
-                            root.assistantVoiceBusy = true
-                            root.hubCall("/assistant-voice", {conversation_id: root.assistantSession})
-                        }
-                    }
-                    RowButton {
-                        width: (parent.width - 2 * parent.spacing) / 3; height: 56
+                        width: (parent.width - parent.spacing) / 2; height: 56
                         label: "보내기"; enabled: !root.assistantBusy; onActivated: root.askAssistant()
                     }
                 }

@@ -353,12 +353,18 @@ class NoVoiceDetected(ValueError):
     pass
 
 
-def capture_until_silence(source, chunk_size=1920, max_frames=300):
+class VoiceCancelled(ValueError):
+    pass
+
+
+def capture_until_silence(source, chunk_size=1920, max_frames=300, cancelled=None):
     chunks = []
     voiced = False
     loud = quiet = 0
     noise = 60.0
     for _ in range(max_frames):
+        if cancelled is not None and cancelled.is_set():
+            raise VoiceCancelled()
         chunk = source.read(chunk_size)
         if len(chunk) != chunk_size:
             break
@@ -385,7 +391,7 @@ def capture_until_silence(source, chunk_size=1920, max_frames=300):
     return b"".join(chunks)
 
 
-def record_voice(device):
+def record_voice(device, cancelled=None):
     with subprocess.Popen(
         ["arecord", "-q", "-D", device, "-t", "raw", "-f", "S16_LE", "-c", "1",
          "-r", "48000", "-d", "6", "-B", "80000", "-F", "20000"],
@@ -394,7 +400,7 @@ def record_voice(device):
         watchdog = threading.Timer(9, capture.kill)
         watchdog.start()
         try:
-            return capture_until_silence(capture.stdout)
+            return capture_until_silence(capture.stdout, cancelled=cancelled)
         finally:
             watchdog.cancel()
             if capture.poll() is None:
@@ -406,7 +412,7 @@ def record_voice(device):
                 capture.wait()
 
 
-def ask_voice_assistant(conversation_id):
+def ask_voice_assistant(conversation_id, cancelled):
     import websocket
 
     directory = config_directory()
@@ -421,7 +427,7 @@ def ask_voice_assistant(conversation_id):
     if capture_card and type(capture_gain) is int and 0 <= capture_gain <= 100:
         subprocess.run(["amixer", "-c", capture_card, "sset", "Mic", f"{capture_gain}%", "cap"],
                        timeout=3, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    pcm = record_voice(config["assist_capture_device"])
+    pcm = record_voice(config["assist_capture_device"], cancelled)
     pcm = subprocess.run(
         ["ffmpeg", "-nostdin", "-v", "error", "-f", "s16le", "-ar", "48000", "-ac", "1",
          "-i", "pipe:0", "-ar", "16000", "-f", "s16le", "pipe:1"],
@@ -430,10 +436,14 @@ def ask_voice_assistant(conversation_id):
                "start_stage": "stt", "end_stage": "tts", "input": {"sample_rate": 16000}, "timeout": 75}
     if conversation_id:
         request["conversation_id"] = conversation_id
+    if cancelled.is_set():
+        raise VoiceCancelled()
     try:
         result = run_voice_pipeline(websocket, origin, token, request, pcm)
     except websocket.WebSocketException as exc:
         raise ValueError("HA voice connection failed") from exc
+    if cancelled.is_set():
+        raise VoiceCancelled()
     audio_path = result.pop("audio_path", None)
     result["speech_queued"] = False
     if audio_path and re.fullmatch(r"/api/tts_proxy/[A-Za-z0-9_.-]+", audio_path):
@@ -499,6 +509,7 @@ def run_voice_pipeline(websocket, origin, token, request, pcm):
 
 
 voice_lock = threading.Lock()
+active_voice = {}
 
 BACKLIGHT = Path("/sys/class/backlight/backlight")
 auto_lock = threading.Lock()
@@ -742,7 +753,7 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(503,{})
 
     def do_POST(self):
-        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/update-install","/press","/power","/auto-brightness","/move-key","/assistant","/assistant-voice","/assistant-keyboard","/broadcast-volume","/device-name"):
+        if not self.allowed() or self.path not in ("/open","/close","/decide","/volume","/deck","/deck-run","/update-check","/update-install","/press","/power","/auto-brightness","/move-key","/assistant","/assistant-voice","/assistant-voice-stop","/assistant-keyboard","/broadcast-volume","/device-name"):
             return self.respond(403,{})
         try:
             if not self.matching_version():
@@ -774,23 +785,33 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/assistant-keyboard":
                 subprocess.Popen(["onboard"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 return self.respond(202, {})
-            if self.path == "/assistant-voice":
+            if self.path in ("/assistant-voice", "/assistant-voice-stop"):
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 1 <= size <= 512:
                     return self.respond(400, {})
                 payload = json.loads(self.rfile.read(size))
                 session = payload.get("conversation_id", "") if isinstance(payload, dict) else None
-                if not isinstance(session, str) or len(session) > 128:
+                key = payload.get("capture_id") if isinstance(payload, dict) else None
+                if not isinstance(session, str) or len(session) > 128 or not isinstance(key, str) or not re.fullmatch(r"[0-9-]{1,36}", key):
                     return self.respond(400, {})
+                if self.path == "/assistant-voice-stop":
+                    stop = active_voice.get(key)
+                    if stop is not None:
+                        stop.set()
+                    return self.respond(200, {})
                 if not voice_lock.acquire(blocking=False):
                     return self.respond(409, {})
+                cancelled = active_voice[key] = threading.Event()
                 try:
-                    result = ask_voice_assistant(session)
+                    result = ask_voice_assistant(session, cancelled)
+                except VoiceCancelled:
+                    return self.respond(204, {})
                 except NoVoiceDetected:
                     return self.respond(422, {"error": "말소리가 들리지 않았어요. 마이크 가까이에서 다시 말해 주세요."})
                 except (OSError, ValueError, KeyError, TypeError, ImportError, subprocess.SubprocessError):
                     return self.respond(502, {"error": "마이크 또는 음성 비서 연결을 확인해 주세요."})
                 finally:
+                    active_voice.pop(key, None)
                     voice_lock.release()
                 return self.respond(200, result)
             if self.path == "/assistant":
