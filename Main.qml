@@ -313,9 +313,14 @@ Window {
     readonly property var appDeckPage: {
         const metrics = hub.metrics || []
         const latest = metrics.length ? metrics[metrics.length - 1] : null
-        const exe = pcConnected && latest ? latest.foreground : null
-        if (!exe || !hubLayout || !hubLayout.pages) return null
-        return hubLayout.pages.find(p => p.program && p.program.toLowerCase() === exe.toLowerCase()) || null
+        if (!pcConnected || !latest || !hubLayout || !hubLayout.pages) return null
+        const wow = "wow.exe"
+        if ((latest.running_profiles || []).some(exe => exe.toLowerCase() === wow)) {
+            const page = hubLayout.pages.find(p => p.program && p.program.toLowerCase() === wow)
+            if (page) return page
+        }
+        const exe = latest.foreground
+        return exe ? hubLayout.pages.find(p => p.program && p.program.toLowerCase() === exe.toLowerCase()) || null : null
     }
     readonly property var appProfiles: {
         const metrics = hub.metrics || []
